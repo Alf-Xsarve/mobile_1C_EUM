@@ -1,0 +1,3 @@
+d8970c527cb7b23e045233aa8dd2dcc040d57e4d263d21b1958ccedc72a79376  downloads/android/euromashinery-0.10.0.apk
+178e077b3a391e0307e0f72c069c893bc81d01905ca074a167b58419744f2ecb  one-c/MobileUserSettings/dist/МП_НастройкиПользователей-3.0.0.cfe
+b1d93ef569a2e0b80585d7b54dec2a39738bab70438bd598ab3ea7e98d7aae7e  one-c/MobileUserSettings/dist/МП_НастройкиПользователей-3.0.0-source.zip
