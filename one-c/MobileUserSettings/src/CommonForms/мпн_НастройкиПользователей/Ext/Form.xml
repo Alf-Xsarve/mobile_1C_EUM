@@ -1,5 +1,6 @@
 ﻿<?xml version="1.0" encoding="UTF-8"?>
 <Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:dcscor="http://v8.1c.ru/8.1/data-composition-system/core" xmlns:dcssch="http://v8.1c.ru/8.1/data-composition-system/schema" xmlns:dcsset="http://v8.1c.ru/8.1/data-composition-system/settings" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">
+	<Group>AlwaysHorizontal</Group>
 	<AutoCommandBar name="КоманднаяПанель" id="-1"/>
 	<Events>
 		<Event name="OnCreateAtServer">ПриСозданииНаСервере</Event>
@@ -7,6 +8,7 @@
 	<ChildItems>
 		<InputField name="Пользователь" id="2">
 			<DataPath>Пользователь</DataPath>
+			<Visible>false</Visible>
 			<DefaultItem>true</DefaultItem>
 			<Title>
 				<v8:item>
@@ -22,6 +24,7 @@
 		</InputField>
 		<Button name="Загрузить" id="3">
 			<Type>UsualButton</Type>
+			<Visible>false</Visible>
 			<CommandName>Form.Command.Загрузить</CommandName>
 			<Title>
 				<v8:item>
@@ -33,6 +36,7 @@
 		</Button>
 		<Button name="Сохранить" id="4">
 			<Type>UsualButton</Type>
+			<Visible>false</Visible>
 			<CommandName>Form.Command.Сохранить</CommandName>
 			<Title>
 				<v8:item>
@@ -42,6 +46,86 @@
 			</Title>
 			<ExtendedTooltip name="СохранитьРасширеннаяПодсказка" id="27"/>
 		</Button>
+		<UsualGroup name="ПанельНастроек" id="69">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Панель настроек</v8:content>
+				</v8:item>
+			</Title>
+			<ToolTip>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Панель настроек</v8:content>
+				</v8:item>
+			</ToolTip>
+			<Group>Vertical</Group>
+			<ExtendedTooltip name="ПанельНастроекРасширеннаяПодсказка" id="70"/>
+		</UsualGroup>
+		<Table name="Таблица1" id="71">
+			<Representation>List</Representation>
+			<ReadOnly>true</ReadOnly>
+			<AutoInsertNewRow>true</AutoInsertNewRow>
+			<EnableStartDrag>true</EnableStartDrag>
+			<EnableDrag>true</EnableDrag>
+			<DataPath>СписокПользователей</DataPath>
+			<RowFilter xsi:nil="true"/>
+			<ContextMenu name="Таблица1КонтекстноеМеню" id="72"/>
+			<AutoCommandBar name="Таблица1КоманднаяПанель" id="73">
+				<Autofill>false</Autofill>
+			</AutoCommandBar>
+			<ExtendedTooltip name="Таблица1РасширеннаяПодсказка" id="74"/>
+			<SearchStringAddition name="Таблица1СтрокаПоиска" id="75">
+				<AdditionSource>
+					<Item>Таблица1</Item>
+					<Type>SearchStringRepresentation</Type>
+				</AdditionSource>
+				<ContextMenu name="Таблица1СтрокаПоискаКонтекстноеМеню" id="76"/>
+				<ExtendedTooltip name="Таблица1СтрокаПоискаРасширеннаяПодсказка" id="77"/>
+			</SearchStringAddition>
+			<ViewStatusAddition name="Таблица1СостояниеПросмотра" id="78">
+				<AdditionSource>
+					<Item>Таблица1</Item>
+					<Type>ViewStatusRepresentation</Type>
+				</AdditionSource>
+				<ContextMenu name="Таблица1СостояниеПросмотраКонтекстноеМеню" id="79"/>
+				<ExtendedTooltip name="Таблица1СостояниеПросмотраРасширеннаяПодсказка" id="80"/>
+			</ViewStatusAddition>
+			<SearchControlAddition name="Таблица1УправлениеПоиском" id="81">
+				<AdditionSource>
+					<Item>Таблица1</Item>
+					<Type>SearchControl</Type>
+				</AdditionSource>
+				<ContextMenu name="Таблица1УправлениеПоискомКонтекстноеМеню" id="82"/>
+				<ExtendedTooltip name="Таблица1УправлениеПоискомРасширеннаяПодсказка" id="83"/>
+			</SearchControlAddition>
+			<Events>
+				<Event name="OnActivateRow">СписокПользователейПриАктивизацииСтроки</Event>
+			</Events>
+			<ChildItems>
+				<InputField name="Таблица1Пользователь" id="84">
+					<DataPath>СписокПользователей.Пользователь</DataPath>
+					<EditMode>EnterOnInput</EditMode>
+					<ExtendedEditMultipleValues>true</ExtendedEditMultipleValues>
+					<ContextMenu name="Таблица1ПользовательКонтекстноеМеню" id="85"/>
+					<ExtendedTooltip name="Таблица1ПользовательРасширеннаяПодсказка" id="86"/>
+				</InputField>
+				<InputField name="Таблица1ПолноеИмя" id="87">
+					<DataPath>СписокПользователей.ПолноеИмя</DataPath>
+					<EditMode>EnterOnInput</EditMode>
+					<ExtendedEditMultipleValues>true</ExtendedEditMultipleValues>
+					<ContextMenu name="Таблица1ПолноеИмяКонтекстноеМеню" id="88"/>
+					<ExtendedTooltip name="Таблица1ПолноеИмяРасширеннаяПодсказка" id="89"/>
+				</InputField>
+				<InputField name="Таблица1ВходВСистему" id="90">
+					<DataPath>СписокПользователей.ВходВСистему</DataPath>
+					<EditMode>EnterOnInput</EditMode>
+					<ExtendedEditMultipleValues>true</ExtendedEditMultipleValues>
+					<ContextMenu name="Таблица1ВходВСистемуКонтекстноеМеню" id="91"/>
+					<ExtendedTooltip name="Таблица1ВходВСистемуРасширеннаяПодсказка" id="92"/>
+				</InputField>
+			</ChildItems>
+		</Table>
 		<Pages name="Страницы" id="23">
 			<ExtendedTooltip name="СтраницыРасширеннаяПодсказка" id="28"/>
 			<ChildItems>
@@ -54,28 +138,28 @@
 					</Title>
 					<ExtendedTooltip name="СтраницаНоменклатураРасширеннаяПодсказка" id="29"/>
 					<ChildItems>
-						<InputField name="ГруппаНоменклатуры" id="5">
-							<DataPath>ГруппаНоменклатуры</DataPath>
+						<CheckBoxField name="ГруппаНоменклатуры" id="5">
+							<DataPath>ВложенныеНоменклатура</DataPath>
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Папка справочника</v8:content>
+									<v8:content>Группы с содержимым</v8:content>
 								</v8:item>
 							</Title>
+							<CheckBoxType>Auto</CheckBoxType>
 							<ContextMenu name="ГруппаНоменклатурыКонтекстноеМеню" id="30"/>
 							<ExtendedTooltip name="ГруппаНоменклатурыРасширеннаяПодсказка" id="31"/>
 							<Events>
 								<Event name="OnChange">НастройкаИзменена</Event>
-								<Event name="StartChoice">ВыборПапкиНоменклатура</Event>
 							</Events>
-						</InputField>
+						</CheckBoxField>
 						<Button name="ОбновитьНоменклатура" id="7">
 							<Type>UsualButton</Type>
 							<CommandName>Form.Command.ОбновитьНоменклатура</CommandName>
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Обновить список из папки</v8:content>
+									<v8:content>Обновить список</v8:content>
 								</v8:item>
 							</Title>
 							<ExtendedTooltip name="ОбновитьНоменклатураРасширеннаяПодсказка" id="32"/>
@@ -86,7 +170,7 @@
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Добавить элемент из корня</v8:content>
+									<v8:content>Сохранить настройки</v8:content>
 								</v8:item>
 							</Title>
 							<ExtendedTooltip name="ДобавитьНоменклатураРасширеннаяПодсказка" id="33"/>
@@ -97,17 +181,17 @@
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Удалить выбранную ручную строку</v8:content>
+									<v8:content>Перечитать настройки</v8:content>
 								</v8:item>
 							</Title>
 							<ExtendedTooltip name="УдалитьНоменклатураРасширеннаяПодсказка" id="34"/>
 						</Button>
 						<Table name="Номенклатура" id="12">
-							<ReadOnly>true</ReadOnly>
 							<DataPath>Номенклатура</DataPath>
-							<RowFilter xsi:nil="true"/>
 							<ContextMenu name="НоменклатураКонтекстноеМеню" id="35"/>
-							<AutoCommandBar name="НоменклатураКоманднаяПанель" id="36"/>
+							<AutoCommandBar name="НоменклатураКоманднаяПанель" id="36">
+								<Autofill>false</Autofill>
+							</AutoCommandBar>
 							<ExtendedTooltip name="НоменклатураРасширеннаяПодсказка" id="37"/>
 							<SearchStringAddition name="НоменклатураСтрокаПоиска" id="38">
 								<AdditionSource>
@@ -136,15 +220,32 @@
 							<ChildItems>
 								<InputField name="НоменклатураЭлемент" id="10">
 									<DataPath>Номенклатура.Элемент</DataPath>
+									<ReadOnly>true</ReadOnly>
 									<Title>
 										<v8:item>
 											<v8:lang>ru</v8:lang>
-											<v8:content>Элемент</v8:content>
+											<v8:content>Номенклатура</v8:content>
 										</v8:item>
 									</Title>
 									<ContextMenu name="НоменклатураЭлементКонтекстноеМеню" id="47"/>
 									<ExtendedTooltip name="НоменклатураЭлементРасширеннаяПодсказка" id="48"/>
 								</InputField>
+								<CheckBoxField name="НоменклатураПоле1" id="93">
+									<DataPath>Номенклатура.Вручную</DataPath>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Загружать</v8:content>
+										</v8:item>
+									</Title>
+									<EditMode>EnterOnInput</EditMode>
+									<CheckBoxType>Auto</CheckBoxType>
+									<ContextMenu name="НоменклатураПоле1КонтекстноеМеню" id="94"/>
+									<ExtendedTooltip name="НоменклатураПоле1РасширеннаяПодсказка" id="95"/>
+									<Events>
+										<Event name="OnChange">ОтметкаНоменклатурыПриИзменении</Event>
+									</Events>
+								</CheckBoxField>
 							</ChildItems>
 						</Table>
 					</ChildItems>
@@ -158,28 +259,28 @@
 					</Title>
 					<ExtendedTooltip name="СтраницаКонтрагентыРасширеннаяПодсказка" id="49"/>
 					<ChildItems>
-						<InputField name="ГруппаКонтрагентов" id="14">
-							<DataPath>ГруппаКонтрагентов</DataPath>
+						<CheckBoxField name="ГруппаКонтрагентов" id="14">
+							<DataPath>ВложенныеКонтрагенты</DataPath>
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Папка справочника</v8:content>
+									<v8:content>Группы с содержимым</v8:content>
 								</v8:item>
 							</Title>
+							<CheckBoxType>Auto</CheckBoxType>
 							<ContextMenu name="ГруппаКонтрагентовКонтекстноеМеню" id="50"/>
 							<ExtendedTooltip name="ГруппаКонтрагентовРасширеннаяПодсказка" id="51"/>
 							<Events>
 								<Event name="OnChange">НастройкаИзменена</Event>
-								<Event name="StartChoice">ВыборПапкиКонтрагенты</Event>
 							</Events>
-						</InputField>
+						</CheckBoxField>
 						<Button name="ОбновитьКонтрагенты" id="16">
 							<Type>UsualButton</Type>
 							<CommandName>Form.Command.ОбновитьКонтрагенты</CommandName>
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Обновить список из папки</v8:content>
+									<v8:content>Обновить список</v8:content>
 								</v8:item>
 							</Title>
 							<ExtendedTooltip name="ОбновитьКонтрагентыРасширеннаяПодсказка" id="52"/>
@@ -190,7 +291,7 @@
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Добавить элемент из корня</v8:content>
+									<v8:content>Сохранить настройки</v8:content>
 								</v8:item>
 							</Title>
 							<ExtendedTooltip name="ДобавитьКонтрагентыРасширеннаяПодсказка" id="53"/>
@@ -201,17 +302,17 @@
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Удалить выбранную ручную строку</v8:content>
+									<v8:content>Перечитать настройки</v8:content>
 								</v8:item>
 							</Title>
 							<ExtendedTooltip name="УдалитьКонтрагентыРасширеннаяПодсказка" id="54"/>
 						</Button>
 						<Table name="Контрагенты" id="21">
-							<ReadOnly>true</ReadOnly>
 							<DataPath>Контрагенты</DataPath>
-							<RowFilter xsi:nil="true"/>
 							<ContextMenu name="КонтрагентыКонтекстноеМеню" id="55"/>
-							<AutoCommandBar name="КонтрагентыКоманднаяПанель" id="56"/>
+							<AutoCommandBar name="КонтрагентыКоманднаяПанель" id="56">
+								<Autofill>false</Autofill>
+							</AutoCommandBar>
 							<ExtendedTooltip name="КонтрагентыРасширеннаяПодсказка" id="57"/>
 							<SearchStringAddition name="КонтрагентыСтрокаПоиска" id="58">
 								<AdditionSource>
@@ -240,15 +341,32 @@
 							<ChildItems>
 								<InputField name="КонтрагентыЭлемент" id="19">
 									<DataPath>Контрагенты.Элемент</DataPath>
+									<ReadOnly>true</ReadOnly>
 									<Title>
 										<v8:item>
 											<v8:lang>ru</v8:lang>
-											<v8:content>Элемент</v8:content>
+											<v8:content>Контрагент</v8:content>
 										</v8:item>
 									</Title>
 									<ContextMenu name="КонтрагентыЭлементКонтекстноеМеню" id="67"/>
 									<ExtendedTooltip name="КонтрагентыЭлементРасширеннаяПодсказка" id="68"/>
 								</InputField>
+								<CheckBoxField name="КонтрагентыПоле1" id="96">
+									<DataPath>Контрагенты.Вручную</DataPath>
+									<Title>
+										<v8:item>
+											<v8:lang>ru</v8:lang>
+											<v8:content>Загружать</v8:content>
+										</v8:item>
+									</Title>
+									<EditMode>EnterOnInput</EditMode>
+									<CheckBoxType>Auto</CheckBoxType>
+									<ContextMenu name="КонтрагентыПоле1КонтекстноеМеню" id="97"/>
+									<ExtendedTooltip name="КонтрагентыПоле1РасширеннаяПодсказка" id="98"/>
+									<Events>
+										<Event name="OnChange">ОтметкаКонтрагентаПриИзменении</Event>
+									</Events>
+								</CheckBoxField>
 							</ChildItems>
 						</Table>
 					</ChildItems>
@@ -283,7 +401,7 @@
 		</Attribute>
 		<Attribute name="Номенклатура" id="5">
 			<Type>
-				<v8:Type>v8:ValueTable</v8:Type>
+				<v8:Type>v8:ValueTree</v8:Type>
 			</Type>
 			<Columns>
 				<Column name="Элемент" id="1">
@@ -319,7 +437,7 @@
 		</Attribute>
 		<Attribute name="Контрагенты" id="8">
 			<Type>
-				<v8:Type>v8:ValueTable</v8:Type>
+				<v8:Type>v8:ValueTree</v8:Type>
 			</Type>
 			<Columns>
 				<Column name="Элемент" id="1">
@@ -347,6 +465,60 @@
 			<Type>
 				<v8:Type>cfg:CatalogRef.Пользователи</v8:Type>
 			</Type>
+		</Attribute>
+		<Attribute name="СписокПользователей" id="9">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Список пользователей</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>v8:ValueTable</v8:Type>
+			</Type>
+			<Columns>
+				<Column name="Пользователь" id="1">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Пользователь</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>cfg:CatalogRef.Пользователи</v8:Type>
+					</Type>
+				</Column>
+				<Column name="ПолноеИмя" id="2">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Полное имя</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>0</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+				<Column name="ВходВСистему" id="3">
+					<Title>
+						<v8:item>
+							<v8:lang>ru</v8:lang>
+							<v8:content>Вход в систему</v8:content>
+						</v8:item>
+					</Title>
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>0</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+			</Columns>
 		</Attribute>
 	</Attributes>
 	<Commands>
