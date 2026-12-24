@@ -375,7 +375,7 @@
 		</Pages>
 	</ChildItems>
 	<Attributes>
-		<Attribute name="НастройкаИдентификатор" id="1">
+		<Attribute name="АдресПолныхДеревьев" id="1">
 			<Type>
 				<v8:Type>xs:string</v8:Type>
 				<v8:StringQualifiers>
