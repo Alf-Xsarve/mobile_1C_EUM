@@ -119,6 +119,8 @@ class CatalogFlowTest {
         compose.onNodeWithText("Выбор услуги").assertIsDisplayed()
         compose.onNodeWithTag("catalog-item-demo-service-1").performClick()
         awaitTag("invoice-line-price")
+        compose.onNodeWithText("Работа по часам").assertDoesNotExist()
+        compose.onNodeWithTag("invoice-work").assertDoesNotExist()
         compose.onNodeWithTag("invoice-line-quantity").performTextReplacement("2")
         compose.onNodeWithTag("invoice-line-price").performTextReplacement("250")
         screenshot("invoice-work.png")
