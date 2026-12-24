@@ -54,6 +54,17 @@ class ConnectionAccessTest {
         assertFalse(model.state.value.canManageConnection)
     }
 
+    @Test fun builtInAddressReplacesOldSavedAddressOnlyOnce() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = application.getSharedPreferences("connection", 0)
+        preferences.edit().clear().putString("url", "http://old.test/base/odata/standard.odata/").putString("username", "Механик").commit()
+        val updated = AppViewModel(application).state.value.settings
+        assertEquals("http://rdp.it-help.kg:85/EM/odata/standard.odata/", updated.url)
+        assertEquals("Механик", updated.username)
+        preferences.edit().putString("url", "https://chosen.test/base/odata/standard.odata/").commit()
+        assertEquals("https://chosen.test/base/odata/standard.odata/", AppViewModel(application).state.value.settings.url)
+    }
+
     @Test fun qrLoginAsksBeforeSendingPasswordToNewServer() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val metadata = javaClass.getResourceAsStream("/fixtures/em-metadata.xml")!!.bufferedReader().use { it.readText() }
