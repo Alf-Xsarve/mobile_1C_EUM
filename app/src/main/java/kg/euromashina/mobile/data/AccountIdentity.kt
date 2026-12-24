@@ -12,7 +12,7 @@ data class AccountIdentity(val publication: String, val username: String) {
     }
 
     companion object {
-        const val DEVELOPMENT_URL = "http://rdp.it-help.kg:85/EM/"
+        const val DEVELOPMENT_URL = "http://rdp.it-help.kg:85/EM/odata/standard.odata/"
 
         fun create(settings: ConnectionSettings, allowDevelopmentHttp: Boolean = false): AccountIdentity {
             val username = settings.username.trim()

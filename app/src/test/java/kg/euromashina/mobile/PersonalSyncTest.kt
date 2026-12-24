@@ -18,6 +18,7 @@ class PersonalSyncTest {
     private val product="40000000-0000-0000-0000-000000000001"
     private val customer="40000000-0000-0000-0000-000000000002"
     private val setting="40000000-0000-0000-0000-000000000003"
+    private val group="40000000-0000-0000-0000-000000000004"
     private val metadata=javaClass.getResourceAsStream("/fixtures/em-metadata.xml")!!.bufferedReader().readText()
     private fun waitFor(condition:()->Boolean) {
         val deadline=System.nanoTime()+15_000_000_000L
@@ -34,10 +35,10 @@ class PersonalSyncTest {
                 auth==null->ODataResponse(401,"")
                 uri.path.endsWith("\$metadata")->ODataResponse(200,metadata)
                 uri.path.endsWith("/hs/mobile-settings/settings")->if(mode.get()==2) ODataResponse(403,"") else ODataResponse(200,
-                    """{"schemaVersion":2,"settingsId":"$setting","products":${if(mode.get()==0) "[{\"id\":\"$product\"}]" else "[]"},"customers":${if(mode.get()==0) "[{\"id\":\"$customer\"}]" else "[]"}}""")
+                    """{"schemaVersion":3,"settingsId":"$setting","productGroups":${if(mode.get()==0) "[\"$group\"]" else "[]"},"customerGroups":${if(mode.get()==0) "[\"$group\"]" else "[]"}}""")
                 uri.rawQuery.orEmpty().contains("top=0")->ODataResponse(200,"""{"value":[]}""")
-                uri.path.endsWith("Catalog_Номенклатура")->ODataResponse(200,"""{"value":[{"Ref_Key":"$product","Description":"Новая услуга вне старой папки","Услуга":true}]}""")
-                uri.path.endsWith("Catalog_Контрагенты")->ODataResponse(200,"""{"value":[{"Ref_Key":"$customer","Description":"Ручной контрагент"}]}""")
+                uri.path.endsWith("Catalog_Номенклатура")->ODataResponse(200,"""{"value":[{"Ref_Key":"$product","Parent_Key":"$group","Description":"Новая услуга вне старой папки","Услуга":true}]}""")
+                uri.path.endsWith("Catalog_Контрагенты")->ODataResponse(200,"""{"value":[{"Ref_Key":"$customer","Parent_Key":"$group","Description":"Ручной контрагент"}]}""")
                 else->ODataResponse(200,"""{"value":[]}""")
             }
         })}
@@ -47,7 +48,7 @@ class PersonalSyncTest {
         assertEquals(product,model.state.value.products.single().id)
         assertTrue(model.state.value.products.single().isService)
         assertEquals(customer,model.state.value.customers.single().id)
-        assertTrue(queries.none{it.contains("Parent_Key") || it.contains("InformationRegister_")})
+        assertTrue(queries.none{it.contains("InformationRegister_")})
         mode.set(1);model.syncCatalogs()
         waitFor{!model.state.value.catalogSyncing && model.state.value.products.isEmpty() && model.state.value.customers.isEmpty()}
         mode.set(2);model.syncCatalogs();waitFor{!model.state.value.loggedIn}
@@ -77,12 +78,12 @@ class PersonalSyncTest {
         val username="prune-mobile-cache-test"
         val identity=AccountIdentity.create(ConnectionSettings(AccountIdentity.DEVELOPMENT_URL,username),true)
         val stale="40000000-0000-0000-0000-000000000099"
-        LocalStore(app,identity.databaseName).use { it.replaceCatalogs(listOf(CatalogItem(product,"Разрешённый кэш"),CatalogItem(stale,"Отозванный элемент")),listOf(CatalogItem(customer,"Отозванный контрагент"))) }
+        LocalStore(app,identity.databaseName).use { it.replaceCatalogs(listOf(CatalogItem(product,"Разрешённый кэш",attributesJson="""{"Parent_Key":"$group"}"""),CatalogItem(stale,"Отозванный элемент")),listOf(CatalogItem(customer,"Отозванный контрагент"))) }
         val model=AppViewModel(app){settings,password->ODataClient(settings,password,true,ODataTransport{uri,auth,_->
             when {
                 uri.path.endsWith("\$metadata")->ODataResponse(200,metadata)
                 auth==null->ODataResponse(401,"")
-                uri.path.endsWith("/hs/mobile-settings/settings")->ODataResponse(200,"""{"schemaVersion":2,"settingsId":"$setting","products":[{"id":"$product"}],"customers":[]}""")
+                uri.path.endsWith("/hs/mobile-settings/settings")->ODataResponse(200,"""{"schemaVersion":3,"settingsId":"$setting","productGroups":["$group"],"customerGroups":[]}""")
                 uri.rawQuery.orEmpty().contains("top=0")->ODataResponse(200,"""{"value":[]}""")
                 else->ODataResponse(500,"")
             }

@@ -23,11 +23,12 @@ class AccountIdentityTest {
         }
     }
 
-    @Test fun cleartextExceptionRequiresDebugFlagAndExactDevelopmentEndpoint() {
+    @Test fun cleartextRequiresDebugFlagAndNeverAllowsCredentialsInUrl() {
         assertThrows(IllegalArgumentException::class.java) { ODataClient.normalizeUrl(AccountIdentity.DEVELOPMENT_URL) }
         assertEquals("http://rdp.it-help.kg:85/EM/odata/standard.odata/", ODataClient.normalizeUrl(AccountIdentity.DEVELOPMENT_URL, true).toString())
-        for (url in listOf("http://example.com/base", "http://10.11.12.138:80/EM", "http://10.11.12.138:85/Other", "http://10.11.12.139:85/EM")) {
+        for (url in listOf("http://user:secret@example.com/base", "http://example.com/base?password=x", "ftp://example.com/base")) {
             assertThrows(IllegalArgumentException::class.java) { ODataClient.normalizeUrl(url, true) }
         }
+        assertEquals("http://example.com/base/odata/standard.odata/", ODataClient.normalizeUrl("http://example.com:80/base", true).toString())
     }
 }

@@ -31,7 +31,7 @@ class ConnectionAccessTest {
         compose.onNodeWithText("Адрес базы").assertDoesNotExist()
         compose.onNode(hasSetTextAction() and hasText("Логин 1С")).performTextReplacement("Программист")
         compose.onNodeWithText("Адрес базы").assertDoesNotExist()
-        compose.onNodeWithText("Настроить адрес базы").performClick()
+        compose.onNodeWithText("Настроить адрес базы").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(requested) }
         compose.onNodeWithText("Адрес базы").assertDoesNotExist()
         compose.runOnIdle { state = state.copy(connectionEditorAuthorized = true) }
@@ -52,6 +52,58 @@ class ConnectionAccessTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(0, calls)
         assertFalse(model.state.value.canManageConnection)
+    }
+
+    @Test fun builtInAddressReplacesOldSavedAddressOnlyOnce() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = application.getSharedPreferences("connection", 0)
+        preferences.edit().clear().putString("url", "http://old.test/base/odata/standard.odata/").putString("username", "Механик").commit()
+        val updated = AppViewModel(application).state.value.settings
+        assertEquals("http://rdp.it-help.kg:85/EM/odata/standard.odata/", updated.url)
+        assertEquals("Механик", updated.username)
+        preferences.edit().putString("url", "https://chosen.test/base/odata/standard.odata/").commit()
+        assertEquals("https://chosen.test/base/odata/standard.odata/", AppViewModel(application).state.value.settings.url)
+    }
+
+    @Test fun qrLoginAsksBeforeSendingPasswordToNewServer() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val metadata = javaClass.getResourceAsStream("/fixtures/em-metadata.xml")!!.bufferedReader().use { it.readText() }
+        var clients = 0
+        val model = AppViewModel(application) { settings, password ->
+            clients++
+            assertEquals("https://qr.example.test/EM/odata/standard.odata/", settings.url)
+            assertEquals("Механик", settings.username)
+            ODataClient(settings, password, true, ODataTransport { uri, auth, _ ->
+                when {
+                    uri.path.endsWith("\$metadata") -> ODataResponse(200, metadata)
+                    auth == null -> ODataResponse(401, "")
+                    uri.path.endsWith("/hs/mobile-settings/settings") -> ODataResponse(200, """{"schemaVersion":3,"settingsId":"30000000-0000-0000-0000-000000000099","productGroups":[],"customerGroups":[]}""")
+                    else -> ODataResponse(200, """{"value":[]}""")
+                }
+            })
+        }
+        fun await(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + 10_000_000_000L
+            while (!condition() && System.nanoTime() < deadline) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+            assertTrue(condition())
+        }
+        val code = """{"url":"https://qr.example.test/EM/odata/standard.odata/","login":"Механик","password":"test"}"""
+        model.loginByQr("чужой код"); await { !model.state.value.busy && model.state.value.message != null }
+        model.loginByQr(code); await { !model.state.value.busy && model.state.value.pendingQr != null }
+        assertEquals(0, clients)
+        model.cancelQr()
+        assertNull(model.state.value.pendingQr)
+        model.loginByQr(code); await { !model.state.value.busy && model.state.value.pendingQr != null }
+        model.confirmQr(); await { model.state.value.loggedIn }
+        assertEquals("Механик", model.state.value.account?.username)
+        model.logout()
+        // The confirmed address is remembered, so the next scan signs in without a question.
+        await { !model.state.value.busy }
+        if (model.state.value.loggedIn) model.logout()
+        model.loginByQr(code); await { model.state.value.loggedIn }
+        assertNull(model.state.value.pendingQr)
+        await { !model.state.value.busy }
+        model.logout()
     }
 
     @Test fun settingsUnlockRequiresSuccessfulOneCAuthentication() {

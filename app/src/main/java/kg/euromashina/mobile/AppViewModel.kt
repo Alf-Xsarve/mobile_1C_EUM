@@ -57,6 +57,7 @@ data class AppState(
     val references: Map<String,List<CatalogItem>> = emptyMap(),
     val catalogSyncing: Boolean = false,
     val syncError: String? = null,
+    val pendingQr: QrLogin? = null,
 ) {
     val canManageConnection: Boolean get() = !demoMode && account?.isProgrammer == true
     val loggedIn: Boolean get() = account != null || demoMode
@@ -66,7 +67,7 @@ class AppViewModel @JvmOverloads constructor(application: Application,
     private val clientFactory: (ConnectionSettings, String) -> ODataClient = { settings, password -> ODataClient(settings, password, BuildConfig.DEBUG) }) : AndroidViewModel(application) {
     private val preferences = application.getSharedPreferences("connection", 0)
     private val mutable = MutableStateFlow(AppState(settings = ConnectionSettings(
-        preferences.getString("url", AccountIdentity.DEVELOPMENT_URL).orEmpty(),
+        savedUrl(),
         preferences.getString("username", "").orEmpty(),
     )))
     val state = mutable.asStateFlow()
@@ -77,13 +78,40 @@ class AppViewModel @JvmOverloads constructor(application: Application,
     private var syncJob: Job? = null
     private val syncMutex = Mutex()
 
+    /** An address saved before the built-in one was set or changed is replaced once; later choices are kept. */
+    private fun savedUrl(): String {
+        val builtIn = AccountIdentity.DEVELOPMENT_URL
+        if (preferences.getString("built_in_url", null) != builtIn)
+            preferences.edit().putString("built_in_url", builtIn).putString("url", builtIn).apply()
+        return preferences.getString("url", builtIn).orEmpty()
+    }
+
     fun dismissMessage() { mutable.value = mutable.value.copy(message = null) }
 
     fun login(url: String, username: String, password: String) = perform {
         check(!mutable.value.loggedIn) { "Сначала выйдите из текущей учётной записи" }
         require(url.trim() == mutable.value.settings.url ||
             (mutable.value.connectionEditorAuthorized && isProgrammerName(username))) { "Изменение адреса доступно только Программисту после проверки пароля" }
-        val settings = ConnectionSettings(url.trim(), username.trim())
+        signIn(ConnectionSettings(url.trim(), username.trim()), password)
+    }
+
+    /** The address in a QR code comes from the person who issued it. A new address needs confirmation before the password is sent. */
+    fun loginByQr(text: String) = perform {
+        check(!mutable.value.loggedIn) { "Сначала выйдите из текущей учётной записи" }
+        val qr = QrLogin.parse(text, BuildConfig.DEBUG)
+        val current = runCatching { ODataClient.normalizeUrl(mutable.value.settings.url, BuildConfig.DEBUG).toString() }.getOrNull()
+        if (qr.settings.url == current) signIn(qr.settings, qr.password) else mutable.update { it.copy(pendingQr = qr) }
+    }
+
+    fun confirmQr() {
+        val qr = mutable.value.pendingQr ?: return
+        mutable.update { it.copy(pendingQr = null) }
+        perform { signIn(qr.settings, qr.password) }
+    }
+
+    fun cancelQr() { mutable.update { it.copy(pendingQr = null) } }
+
+    private suspend fun signIn(settings: ConnectionSettings, password: String) {
         val client = clientFactory(settings, password)
         val schema = withContext(Dispatchers.IO) { client.authenticate() }
         val personal = withContext(Dispatchers.IO) { client.mobileSettings() }
@@ -157,10 +185,10 @@ class AppViewModel @JvmOverloads constructor(application: Application,
                 if (sessionClient !== active) return@withContext
                 database.restrictCatalogs(personal)
                 mutable.update { state -> if (sessionClient === active) state.copy(
-                    products = state.products.filter { it.id.lowercase() in personal.products },
-                    customers = state.customers.filter { it.id.lowercase() in personal.customers }) else state }
-                val products = active.permittedCatalog(CatalogKind.PRODUCTS.entity,personal.products,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Номенклатура: $count") } }
-                val customers = active.permittedCatalog(CatalogKind.CUSTOMERS.entity,personal.customers,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Контрагенты: $count") } }
+                    products = state.products.filter { it.group in personal.productGroups },
+                    customers = state.customers.filter { it.group in personal.customerGroups }) else state }
+                val products = active.groupItems(CatalogKind.PRODUCTS.entity,personal.productGroups,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Номенклатура: $count") } }
+                val customers = active.groupItems(CatalogKind.CUSTOMERS.entity,personal.customerGroups,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Контрагенты: $count") } }
                 val references = EXCHANGE_CATALOGS.associateWith { active.references(it,schema) }
                 ensureActive()
                 database.replaceCatalogs(products,customers,references,emptyList())

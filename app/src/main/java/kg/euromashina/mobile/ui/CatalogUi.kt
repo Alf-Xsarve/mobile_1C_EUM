@@ -76,7 +76,7 @@ fun CatalogScreen(state: AppState, onOpen: (CatalogKind, CatalogItem) -> Unit) {
 fun CatalogLoadingScreen(state: AppState, onSync: () -> Unit, onOpenCatalogs: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Загрузка данных", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Номенклатура: «Услуга покупка». Контрагенты: «Покупатели». Вложенные группы включены. Обновление автоматически при входе и каждые 15 минут открытого сеанса.")
+        Text("Загружаются элементы папок, отмеченных для вас в 1С, вместе с вложенными папками. Обновление автоматически при входе и каждые 15 минут открытого сеанса.")
         Text("Последняя успешная загрузка: ${catalogTime(state.lastCatalogSync)}", style = MaterialTheme.typography.bodySmall)
         listOf("Номенклатура" to state.products, "Контрагенты" to state.customers).forEach { (title, rows) ->
             val counts = remember(rows) { rows.count { !it.isFolder } to rows.count { it.isFolder } }

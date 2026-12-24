@@ -39,7 +39,7 @@ class LoginSmokeTest {
             compose.waitUntil(90_000) { compose.onAllNodesWithText("Адрес базы").fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction() and hasText("Адрес базы")).performTextReplacement(server)
         }
-        compose.onNodeWithText("Войти", substring = false).performClick()
+        compose.onNodeWithText("Войти с паролем", substring = false).performClick()
         compose.waitUntil(90_000) { compose.onAllNodesWithText("Выйти").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(username).assertIsDisplayed()
         if (kg.euromashina.mobile.data.isProgrammerName(username)) {

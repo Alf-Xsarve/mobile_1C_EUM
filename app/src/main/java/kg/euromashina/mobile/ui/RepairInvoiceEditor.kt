@@ -40,8 +40,6 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
     var editIndex by remember { mutableStateOf<Int?>(null) }
     var manualPrice by rememberSaveable { mutableStateOf("") }
     var quantity by rememberSaveable { mutableStateOf("1") }
-    var work by rememberSaveable { mutableStateOf("") }
-    var hourly by rememberSaveable { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     fun snapshot() = initial.copy(customer = customer ?: CatalogItem("",""),contract = contract,accounting = accounting,
         vehiclePlate = vehicle.trim(),repairDescription = repair.trim(),date = "${date}T00:00:00",comment = comment,
@@ -58,21 +56,19 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
         Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (serviceSection) "Работа / услуга" else "Деталь для ремонта",style = MaterialTheme.typography.titleLarge)
             Text(editingItem.name,style = MaterialTheme.typography.titleMedium)
-            if (serviceSection) {
-                Row { Checkbox(hourly,{ hourly = it }); Text("Работа по часам") }
-                OutlinedTextField(work,{work=it},label={Text("Наименование выполняемой работы")},modifier=Modifier.fillMaxWidth().testTag("invoice-work"))
-            }
-            OutlinedTextField(quantity,{quantity=it},label={Text(if (serviceSection && hourly) "Затрачено часов" else "Количество")},singleLine=true,
+            OutlinedTextField(quantity,{quantity=it},label={Text("Количество")},singleLine=true,
                 keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().testTag("invoice-line-quantity"))
-            OutlinedTextField(manualPrice,{manualPrice=it},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),label={Text(if(serviceSection && hourly) "Ставка за час, KGS" else "Цена, KGS")},
+            OutlinedTextField(manualPrice,{manualPrice=it},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),label={Text("Цена, KGS")},
                 modifier=Modifier.fillMaxWidth().testTag("invoice-line-price"))
             val q = parseDecimal(quantity)
             val enteredPrice=parseDecimal(manualPrice)
             if(q!=null && enteredPrice!=null) Text("Сумма: ${(q*enteredPrice).money()} KGS")
             Button(onClick={
                 if(q!=null && enteredPrice!=null) {
-                    val line=InvoiceLine(editingItem,q,enteredPrice,if(serviceSection)work.trim() else "",serviceSection && hourly)
                     val index=editIndex
+                    // Старые черновики сохраняют описание работы и признак часов, новые строки их не содержат.
+                    val previous=index?.let { (if(serviceSection)services else lines).getOrNull(it) }
+                    val line=InvoiceLine(editingItem,q,enteredPrice,previous?.workDescription.orEmpty(),previous?.hourly==true)
                     if(serviceSection) services=if(index==null)services+line else services.mapIndexed { i,old->if(i==index)line else old }
                     else lines=if(index==null)lines+line else lines.mapIndexed { i,old->if(i==index)line else old }
                     product=null
@@ -97,7 +93,7 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
                     Text(line.workDescription.ifBlank {line.item.name})
                     Text("${line.quantity.toPlainString()} ${if(line.hourly)"ч" else "ед."} × ${line.price.money()} = ${line.total.money()} KGS")
                     Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick={serviceSection=section;editIndex=index;quantity=line.quantity.toPlainString();manualPrice=line.price.toPlainString();work=line.workDescription;hourly=line.hourly;product=line.item},enabled=!state.busy){Text("Изменить")}
+                        TextButton(onClick={serviceSection=section;editIndex=index;quantity=line.quantity.toPlainString();manualPrice=line.price.toPlainString();product=line.item},enabled=!state.busy){Text("Изменить")}
                         TextButton(onClick={if(section)services=services.filterIndexed{i,_->i!=index} else lines=lines.filterIndexed{i,_->i!=index}},enabled=!state.busy){Text("Убрать")}
                     }
                 }}
@@ -123,7 +119,7 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
             contractPicker=false
         },onDismiss={contractPicker=false}) }
     if(productPicker) CatalogPickerDialog(CatalogKind.PRODUCTS,remember(state.products,serviceSection){invoiceCatalog(state.products,serviceSection)},!state.busy,{productPicker=false},onPick={
-        product=it;quantity="1";manualPrice="";work=it.name;hourly=serviceSection;productPicker=false
+        product=it;quantity="1";manualPrice="";productPicker=false
     },onInspect=onInspect,title=if(serviceSection)"Выбор услуги" else "Выбор детали",
         emptyText=if(serviceSection)"В загруженной папке нет услуг. Обновите справочники." else "В загруженной папке нет деталей. Обновите справочники.")
 }

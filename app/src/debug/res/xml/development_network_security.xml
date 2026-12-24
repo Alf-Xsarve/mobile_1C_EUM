@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">10.11.12.138</domain>
-        <domain includeSubdomains="false">rdp.it-help.kg</domain>
-    </domain-config>
+    <!-- Debug builds only: the server address comes from the QR code and may lack HTTPS. -->
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

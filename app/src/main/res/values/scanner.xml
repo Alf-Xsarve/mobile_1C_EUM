@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the zxing-android-embedded scanner screen. -->
+<resources>
+    <string name="zxing_app_name">Евромашин</string>
+    <string name="zxing_msg_camera_framework_bug">Не удалось открыть камеру. Закройте другие приложения, которые её используют, или перезагрузите телефон.</string>
+    <string name="zxing_button_ok">Понятно</string>
+</resources>
