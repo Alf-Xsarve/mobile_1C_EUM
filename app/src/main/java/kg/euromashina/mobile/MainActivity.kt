@@ -2,6 +2,7 @@ package kg.euromashina.mobile
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kg.euromashina.mobile.data.*
 import kg.euromashina.mobile.ui.*
 
@@ -43,17 +47,36 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun EuroApp(model: AppViewModel = viewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
-    if (!state.loggedIn) LoginScreen(state, model::login, model::openDemo, model::authorizeConnectionSettings, model::lockConnectionSettings)
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result -> result.contents?.let(model::loginByQr) }
+    if (!state.loggedIn) LoginScreen(state, model::login, model::openDemo, model::authorizeConnectionSettings, model::lockConnectionSettings,
+        onScanQr = { scanner.launch(loginScanOptions()) })
     else key(state.account?.databaseName ?: "demo") { WorkspaceScreen(state, model) }
+    state.pendingQr?.let { qr -> QrServerDialog(qr, model::confirmQr, model::cancelQr) }
     state.message?.let { message ->
         AlertDialog(onDismissRequest = model::dismissMessage, title = { Text("Евромашин") }, text = { Text(message) },
             confirmButton = { TextButton(onClick = model::dismissMessage) { Text("Понятно") } })
     }
 }
 
+private fun loginScanOptions() = ScanOptions()
+    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+    .setPrompt("Наведите камеру на QR-код для входа")
+    .setBeepEnabled(false)
+    .setOrientationLocked(false)
+    .addExtra(Intents.Scan.CHARACTER_SET, "UTF-8")
+    .addExtra(Intents.Scan.MISSING_CAMERA_PERMISSION_DIALOG_MESSAGE, "Для входа по QR-коду разрешите приложению доступ к камере в настройках телефона.")
+
+@Composable
+internal fun QrServerDialog(qr: QrLogin, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(onDismissRequest = onCancel, title = { Text("Войти на этот сервер?") },
+        text = { Text("Сервер: ${qr.server}\nЛогин: ${qr.settings.username}\n\nПродолжайте, если QR-код выдал ваш администратор.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Войти") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Отмена") } })
+}
+
 @Composable
 internal fun LoginScreen(state: AppState, onLogin: (String, String, String) -> Unit, onDemo: () -> Unit,
-    onAuthorizeSettings: (String, String) -> Unit, onLockSettings: () -> Unit) {
+    onAuthorizeSettings: (String, String) -> Unit, onLockSettings: () -> Unit, onScanQr: () -> Unit = {}) {
     var url by rememberSaveable { mutableStateOf(state.settings.url) }
     var username by rememberSaveable { mutableStateOf(state.settings.username) }
     var password by remember { mutableStateOf("") }
@@ -63,7 +86,8 @@ internal fun LoginScreen(state: AppState, onLogin: (String, String, String) -> U
             Spacer(Modifier.height(32.dp))
             Text("Евромашин", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             Text("Вход в 1С", style = MaterialTheme.typography.titleLarge)
-            Text("Используйте свой логин и пароль от базы 1С.")
+            Button(onClick = onScanQr, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("scan-qr")) { Text("Войти по QR-коду") }
+            Text("Или введите логин и пароль от базы 1С.")
             if (state.connectionEditorAuthorized && isProgrammerName(username)) OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Адрес базы") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = username, onValueChange = { username = it; url = state.settings.url; onLockSettings() }, label = { Text("Логин 1С") },
@@ -76,7 +100,7 @@ internal fun LoginScreen(state: AppState, onLogin: (String, String, String) -> U
                 modifier = Modifier.fillMaxWidth()) { Text("Настроить адрес базы") }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Button(onClick = { val secret = password; password = ""; onLogin(if (state.connectionEditorAuthorized && isProgrammerName(username)) url else state.settings.url, username, secret) },
-                enabled = !state.busy && url.isNotBlank() && username.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Войти") }
+                enabled = !state.busy && url.isNotBlank() && username.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Войти с паролем") }
             Text("Пароль действует до выхода или закрытия приложения и не сохраняется на устройстве.", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = onDemo, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Посмотреть учебный режим") }
         }

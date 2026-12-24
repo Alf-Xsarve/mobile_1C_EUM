@@ -57,6 +57,7 @@ data class AppState(
     val references: Map<String,List<CatalogItem>> = emptyMap(),
     val catalogSyncing: Boolean = false,
     val syncError: String? = null,
+    val pendingQr: QrLogin? = null,
 ) {
     val canManageConnection: Boolean get() = !demoMode && account?.isProgrammer == true
     val loggedIn: Boolean get() = account != null || demoMode
@@ -83,7 +84,26 @@ class AppViewModel @JvmOverloads constructor(application: Application,
         check(!mutable.value.loggedIn) { "Сначала выйдите из текущей учётной записи" }
         require(url.trim() == mutable.value.settings.url ||
             (mutable.value.connectionEditorAuthorized && isProgrammerName(username))) { "Изменение адреса доступно только Программисту после проверки пароля" }
-        val settings = ConnectionSettings(url.trim(), username.trim())
+        signIn(ConnectionSettings(url.trim(), username.trim()), password)
+    }
+
+    /** The address in a QR code comes from the person who issued it. A new address needs confirmation before the password is sent. */
+    fun loginByQr(text: String) = perform {
+        check(!mutable.value.loggedIn) { "Сначала выйдите из текущей учётной записи" }
+        val qr = QrLogin.parse(text, BuildConfig.DEBUG)
+        val current = runCatching { ODataClient.normalizeUrl(mutable.value.settings.url, BuildConfig.DEBUG).toString() }.getOrNull()
+        if (qr.settings.url == current) signIn(qr.settings, qr.password) else mutable.update { it.copy(pendingQr = qr) }
+    }
+
+    fun confirmQr() {
+        val qr = mutable.value.pendingQr ?: return
+        mutable.update { it.copy(pendingQr = null) }
+        perform { signIn(qr.settings, qr.password) }
+    }
+
+    fun cancelQr() { mutable.update { it.copy(pendingQr = null) } }
+
+    private suspend fun signIn(settings: ConnectionSettings, password: String) {
         val client = clientFactory(settings, password)
         val schema = withContext(Dispatchers.IO) { client.authenticate() }
         val personal = withContext(Dispatchers.IO) { client.mobileSettings() }

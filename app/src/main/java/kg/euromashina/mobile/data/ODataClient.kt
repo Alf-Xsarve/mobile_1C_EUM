@@ -143,7 +143,7 @@ class ODataClient(
         return MobileCatalogSettings.parse(response.body)
     }
 
-    /** Direct items of the allowed folders. Nested folders are listed in the settings separately. */
+    /** Items of the allowed folders and of all folders nested in them. */
     fun groupItems(entity: String, groups: Set<String>, schema: ODataSchema, onProgress: (Int) -> Unit = {}): List<CatalogItem> {
         require(entity in setOf(CatalogKind.PRODUCTS.entity, CatalogKind.CUSTOMERS.entity))
         require(groups.size <= 100_000 && groups.all { GUID.matches(it) && it != EMPTY_REF })
@@ -152,17 +152,32 @@ class ODataClient(
         if (entity == CatalogKind.PRODUCTS.entity) require("Услуга" in fields) { "Опубликуйте признак Услуга номенклатуры для разделения деталей и работ" }
         val select = listOf("Ref_Key", "Description", "Code", "Parent_Key", "IsFolder", "DeletionMark", "Артикул", "ИНН", "НаименованиеПолное", "КодПоОКПО", "Услуга").filter { it in fields }
         val result = linkedMapOf<String, CatalogItem>()
-        for (batch in groups.map { it.lowercase() }.distinct().chunked(20)) {
-            val allowed = batch.toSet()
-            val filter = batch.joinToString(" or ", "(", ")") { "Parent_Key eq guid'$it'" } + " and IsFolder eq false" + if ("DeletionMark" in fields) " and DeletionMark eq false" else ""
-            for (raw in pagedRows(entity, select, filter, "Description,Ref_Key")) {
-                val item = CatalogItem.fromOData(raw)
-                check(item.parentId.lowercase() in allowed) { "1С вернула элемент вне выбранных папок" }
-                // The list is flat; the folder stays in attributes so revoked folders can be pruned from the cache.
-                if (!item.isFolder && !item.attribute("DeletionMark").equals("true", true)) result[item.id.lowercase()] = item.copy(parentId = "")
+        // Folder to the selected folder that granted it; also protects from cycles.
+        val granted = groups.map { it.lowercase() }.associateWithTo(mutableMapOf()) { it }
+        var pending = granted.keys.toList()
+        while (pending.isNotEmpty()) {
+            val nested = mutableListOf<String>()
+            for (batch in pending.chunked(20)) {
+                val allowed = batch.toSet()
+                val filter = batch.joinToString(" or ", "(", ")") { "Parent_Key eq guid'$it'" } + if ("DeletionMark" in fields) " and DeletionMark eq false" else ""
+                for (raw in pagedRows(entity, select, filter, "Description,Ref_Key")) {
+                    val item = CatalogItem.fromOData(raw)
+                    val parent = item.parentId.lowercase()
+                    check(parent in allowed) { "1С вернула элемент вне выбранных папок" }
+                    if (item.attribute("DeletionMark").equals("true", true)) continue
+                    val id = item.id.lowercase()
+                    if (item.isFolder) {
+                        if (id !in granted) { granted[id] = granted.getValue(parent); nested += id }
+                    } else {
+                        // The list is flat; the selected folder is kept so that a revoked one can be pruned from the cache.
+                        raw.put(GRANTED_BY, granted.getValue(parent))
+                        result[id] = item.copy(parentId = "", attributesJson = raw.toString())
+                    }
+                }
+                check(result.size <= 100_000 && granted.size <= 100_000) { "Слишком много элементов в выбранных папках" }
+                onProgress(result.size)
             }
-            check(result.size <= 100_000) { "Слишком много элементов в выбранных папках" }
-            onProgress(result.size)
+            pending = nested
         }
         return result.values.toList()
     }
@@ -302,16 +317,15 @@ class ODataClient(
         val GUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
         fun normalizeUrl(text: String, allowDevelopmentHttp: Boolean = false): URI {
             val input = URI(text.trim().trimEnd('/').removeSuffix("/\$metadata"))
-            val developmentHttp = allowDevelopmentHttp && input.scheme == "http" &&
-                input.host in setOf("10.11.12.138", "rdp.it-help.kg") && input.port == 85 &&
-                input.path in listOf("/EM", "/EM/odata/standard.odata")
+            // Debug builds only: publications without HTTPS come from the QR code, so their addresses are not known in advance.
+            val developmentHttp = allowDevelopmentHttp && input.scheme == "http"
             require((input.scheme == "https" || developmentHttp) && !input.host.isNullOrBlank() && input.userInfo == null &&
                 input.query == null && input.fragment == null) {
-                "Укажите HTTPS-адрес без логина, пароля и параметров. В тестовой сборке также доступен локальный сервер Евромашин"
+                "Укажите HTTPS-адрес без логина, пароля и параметров. В тестовой сборке также доступен адрес HTTP"
             }
             require(!input.path.orEmpty().contains("..")) { "Некорректный путь публикации" }
             val url = URI(input.scheme, null, input.host.lowercase(java.util.Locale.ROOT),
-                if (input.scheme == "https" && input.port == 443) -1 else input.port, input.path, null, null).toASCIIString()
+                if (input.port == if (input.scheme == "https") 443 else 80) -1 else input.port, input.path, null, null).toASCIIString()
             return URI(if (input.path.endsWith("/odata/standard.odata")) "$url/" else "$url/odata/standard.odata/")
         }
         private fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")

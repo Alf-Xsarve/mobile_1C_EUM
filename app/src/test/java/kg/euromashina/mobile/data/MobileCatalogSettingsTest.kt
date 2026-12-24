@@ -46,7 +46,7 @@ class MobileCatalogSettingsTest {
         assertTrue(items.single().isService)
         assertEquals("",items.single().parentId)
         assertEquals(id,items.single().group)
-        assertTrue(calls.single().contains("(Parent_Key eq guid'$id') and IsFolder eq false"))
+        assertTrue(calls.single().contains("(Parent_Key eq guid'$id') and DeletionMark eq false"))
         assertFalse(calls.single().contains("ЦеныНоменклатуры"))
     }
     @Test fun itemOutsideSelectedGroupsIsRejectedAndEmptyPermissionsMakeNoRequest() {
@@ -55,6 +55,22 @@ class MobileCatalogSettingsTest {
         assertTrue(client.groupItems(CatalogKind.PRODUCTS.entity,emptySet(),schema).isEmpty())
         assertEquals(0,calls)
         assertThrows(IllegalStateException::class.java){client.groupItems(CatalogKind.PRODUCTS.entity,setOf(id),schema)}
+    }
+    @Test fun nestedGroupsAreFollowedOnceAndKeepTheSelectedGroup() {
+        fun guid(n:Int)="70000000-0000-0000-0000-%012d".format(n)
+        fun row(n:Int,parent:Int,folder:Boolean,deleted:Boolean=false)="""{"Ref_Key":"${guid(n)}","Parent_Key":"${guid(parent)}","IsFolder":$folder,"DeletionMark":$deleted,"Description":"$n","Услуга":false}"""
+        // 1 selected -> 2 -> 3 -> back to 1; 4 is deleted.
+        val rows=mapOf(1 to listOf(row(2,1,true),row(4,1,true,true),row(11,1,false)),2 to listOf(row(3,2,true),row(12,2,false)),3 to listOf(row(1,3,true),row(13,3,false)),4 to listOf(row(14,4,false)))
+        val calls=mutableListOf<String>()
+        val client=ODataClient(ConnectionSettings("https://example.test/EM/","user"),"secret",transport=ODataTransport{uri,_,_->
+            val query=URLDecoder.decode(uri.rawQuery,"UTF-8");calls+=query
+            ODataResponse(200,rows.filterKeys{query.contains("guid'${guid(it)}'")}.values.flatten().joinToString(",","{\"value\":[","]}"))
+        })
+        val items=client.groupItems(CatalogKind.PRODUCTS.entity,setOf(guid(1)),schema)
+        assertEquals(setOf(guid(11),guid(12),guid(13)),items.map{it.id}.toSet())
+        assertTrue(items.all{it.group==guid(1) && it.parentId.isEmpty() && !it.isFolder})
+        assertEquals(guid(3),items.single{it.id==guid(13)}.attribute("Parent_Key"))
+        assertEquals(3,calls.size)
     }
     @Test fun manyGroupsAreReadInBatchesAndLongFoldersInPages() {
         val groups=(1..21).map{"50000000-0000-0000-0000-%012d".format(it)}
