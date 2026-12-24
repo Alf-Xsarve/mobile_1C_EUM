@@ -1,3 +1,6 @@
+b7a47cb2f05c775e6022d529fa301accb8f85670c1e42c30ef8583a2a2060552  downloads/android/euromashinery-0.12.0.apk
+d9d8122c75dc80db6c0609d3caeea63429389676d1bf9aaee78085d0d1ca923c  one-c/MobileUserSettings/dist/МП_НастройкиПользователей-4.0.0.cfe
+6b73b3e9a49a76efb8d33f047bc785da20e146f58be6dad76724f0f58d93cb43  one-c/MobileUserSettings/dist/МП_НастройкиПользователей-4.0.0-source.zip
 d8970c527cb7b23e045233aa8dd2dcc040d57e4d263d21b1958ccedc72a79376  downloads/android/euromashinery-0.10.0.apk
 178e077b3a391e0307e0f72c069c893bc81d01905ca074a167b58419744f2ecb  one-c/MobileUserSettings/dist/МП_НастройкиПользователей-3.0.0.cfe
 b1d93ef569a2e0b80585d7b54dec2a39738bab70438bd598ab3ea7e98d7aae7e  one-c/MobileUserSettings/dist/МП_НастройкиПользователей-3.0.0-source.zip
