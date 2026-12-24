@@ -25,6 +25,8 @@ data class CatalogItem(
     val attributesJson: String = "{}",
 ) {
     fun attribute(name: String): String = runCatching { JSONObject(attributesJson).optString(name).takeUnless { it == "null" }.orEmpty() }.getOrDefault("")
+    /** Folder that granted this item, independent of its position in the displayed list. */
+    val group: String get() = attribute("Parent_Key").lowercase()
     val isService: Boolean get() = attribute("Услуга").equals("true", ignoreCase = true)
     val subtitle: String get() = listOf(
         attribute("Артикул").takeIf { it.isNotBlank() }?.let { "Арт. $it" },

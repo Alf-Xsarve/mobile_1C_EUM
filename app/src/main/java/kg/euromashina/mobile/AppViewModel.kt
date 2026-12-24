@@ -157,10 +157,10 @@ class AppViewModel @JvmOverloads constructor(application: Application,
                 if (sessionClient !== active) return@withContext
                 database.restrictCatalogs(personal)
                 mutable.update { state -> if (sessionClient === active) state.copy(
-                    products = state.products.filter { it.id.lowercase() in personal.products },
-                    customers = state.customers.filter { it.id.lowercase() in personal.customers }) else state }
-                val products = active.permittedCatalog(CatalogKind.PRODUCTS.entity,personal.products,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Номенклатура: $count") } }
-                val customers = active.permittedCatalog(CatalogKind.CUSTOMERS.entity,personal.customers,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Контрагенты: $count") } }
+                    products = state.products.filter { it.group in personal.productGroups },
+                    customers = state.customers.filter { it.group in personal.customerGroups }) else state }
+                val products = active.groupItems(CatalogKind.PRODUCTS.entity,personal.productGroups,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Номенклатура: $count") } }
+                val customers = active.groupItems(CatalogKind.CUSTOMERS.entity,personal.customerGroups,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Контрагенты: $count") } }
                 val references = EXCHANGE_CATALOGS.associateWith { active.references(it,schema) }
                 ensureActive()
                 database.replaceCatalogs(products,customers,references,emptyList())

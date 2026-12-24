@@ -119,26 +119,11 @@
 					<Title>
 						<v8:item>
 							<v8:lang>ru</v8:lang>
-							<v8:content>Настройки номенклатуры</v8:content>
+							<v8:content>Папки номенклатуры</v8:content>
 						</v8:item>
 					</Title>
 					<ExtendedTooltip name="СтраницаНоменклатураРасширеннаяПодсказка" id="29"/>
 					<ChildItems>
-						<CheckBoxField name="ГруппаНоменклатуры" id="5">
-							<DataPath>ВложенныеНоменклатура</DataPath>
-							<Title>
-								<v8:item>
-									<v8:lang>ru</v8:lang>
-									<v8:content>Группы с содержимым</v8:content>
-								</v8:item>
-							</Title>
-							<CheckBoxType>Auto</CheckBoxType>
-							<ContextMenu name="ГруппаНоменклатурыКонтекстноеМеню" id="30"/>
-							<ExtendedTooltip name="ГруппаНоменклатурыРасширеннаяПодсказка" id="31"/>
-							<Events>
-								<Event name="OnChange">НастройкаИзменена</Event>
-							</Events>
-						</CheckBoxField>
 						<Button name="ОбновитьНоменклатура" id="7">
 							<Type>UsualButton</Type>
 							<CommandName>Form.Command.ОбновитьНоменклатура</CommandName>
@@ -240,26 +225,11 @@
 					<Title>
 						<v8:item>
 							<v8:lang>ru</v8:lang>
-							<v8:content>Настройки контрагентов</v8:content>
+							<v8:content>Папки контрагентов</v8:content>
 						</v8:item>
 					</Title>
 					<ExtendedTooltip name="СтраницаКонтрагентыРасширеннаяПодсказка" id="49"/>
 					<ChildItems>
-						<CheckBoxField name="ГруппаКонтрагентов" id="14">
-							<DataPath>ВложенныеКонтрагенты</DataPath>
-							<Title>
-								<v8:item>
-									<v8:lang>ru</v8:lang>
-									<v8:content>Группы с содержимым</v8:content>
-								</v8:item>
-							</Title>
-							<CheckBoxType>Auto</CheckBoxType>
-							<ContextMenu name="ГруппаКонтрагентовКонтекстноеМеню" id="50"/>
-							<ExtendedTooltip name="ГруппаКонтрагентовРасширеннаяПодсказка" id="51"/>
-							<Events>
-								<Event name="OnChange">НастройкаИзменена</Event>
-							</Events>
-						</CheckBoxField>
 						<Button name="ОбновитьКонтрагенты" id="16">
 							<Type>UsualButton</Type>
 							<CommandName>Form.Command.ОбновитьКонтрагенты</CommandName>
@@ -361,28 +331,9 @@
 		</Pages>
 	</ChildItems>
 	<Attributes>
-		<Attribute name="АдресВыбора" id="1">
-			<Type>
-				<v8:Type>xs:string</v8:Type>
-				<v8:StringQualifiers>
-					<v8:Length>0</v8:Length>
-					<v8:AllowedLength>Variable</v8:AllowedLength>
-				</v8:StringQualifiers>
-			</Type>
-		</Attribute>
 		<Attribute name="Пользователь" id="2">
 			<Type>
 				<v8:Type>cfg:CatalogRef.Пользователи</v8:Type>
-			</Type>
-		</Attribute>
-		<Attribute name="ГруппаНоменклатуры" id="3">
-			<Type>
-				<v8:Type>cfg:CatalogRef.Номенклатура</v8:Type>
-			</Type>
-		</Attribute>
-		<Attribute name="ВложенныеНоменклатура" id="4">
-			<Type>
-				<v8:Type>xs:boolean</v8:Type>
 			</Type>
 		</Attribute>
 		<Attribute name="Номенклатура" id="5">
@@ -410,16 +361,6 @@
 					</Type>
 				</Column>
 			</Columns>
-		</Attribute>
-		<Attribute name="ГруппаКонтрагентов" id="6">
-			<Type>
-				<v8:Type>cfg:CatalogRef.Контрагенты</v8:Type>
-			</Type>
-		</Attribute>
-		<Attribute name="ВложенныеКонтрагенты" id="7">
-			<Type>
-				<v8:Type>xs:boolean</v8:Type>
-			</Type>
 		</Attribute>
 		<Attribute name="Контрагенты" id="8">
 			<Type>

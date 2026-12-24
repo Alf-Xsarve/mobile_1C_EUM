@@ -143,22 +143,25 @@ class ODataClient(
         return MobileCatalogSettings.parse(response.body)
     }
 
-    fun permittedCatalog(entity: String, ids: Set<String>, schema: ODataSchema, onProgress: (Int) -> Unit = {}): List<CatalogItem> {
+    /** Direct items of the allowed folders. Nested folders are listed in the settings separately. */
+    fun groupItems(entity: String, groups: Set<String>, schema: ODataSchema, onProgress: (Int) -> Unit = {}): List<CatalogItem> {
         require(entity in setOf(CatalogKind.PRODUCTS.entity, CatalogKind.CUSTOMERS.entity))
-        require(ids.size <= 100_000 && ids.all { GUID.matches(it) && it != EMPTY_REF })
+        require(groups.size <= 100_000 && groups.all { GUID.matches(it) && it != EMPTY_REF })
         val fields = schema.fields[entity] ?: error("В OData не опубликован $entity")
-        val select = listOf("Ref_Key", "Description", "Code", "IsFolder", "DeletionMark", "Артикул", "ИНН", "НаименованиеПолное", "КодПоОКПО", "Услуга").filter { it in fields }
-        require("Ref_Key" in fields && "Description" in fields) { "Не опубликованы основные поля $entity" }
+        require(fields.containsAll(listOf("Ref_Key", "Description", "Parent_Key", "IsFolder"))) { "Опубликуйте Parent_Key и IsFolder для $entity: по ним загружаются элементы выбранных папок" }
         if (entity == CatalogKind.PRODUCTS.entity) require("Услуга" in fields) { "Опубликуйте признак Услуга номенклатуры для разделения деталей и работ" }
+        val select = listOf("Ref_Key", "Description", "Code", "Parent_Key", "IsFolder", "DeletionMark", "Артикул", "ИНН", "НаименованиеПолное", "КодПоОКПО", "Услуга").filter { it in fields }
         val result = linkedMapOf<String, CatalogItem>()
-        for (batch in ids.toList().chunked(20)) {
+        for (batch in groups.map { it.lowercase() }.distinct().chunked(20)) {
             val allowed = batch.toSet()
-            val filter = batch.joinToString(" or ", "(", ")") { "Ref_Key eq guid'$it'" } + if ("DeletionMark" in fields) " and DeletionMark eq false" else ""
+            val filter = batch.joinToString(" or ", "(", ")") { "Parent_Key eq guid'$it'" } + " and IsFolder eq false" + if ("DeletionMark" in fields) " and DeletionMark eq false" else ""
             for (raw in pagedRows(entity, select, filter, "Description,Ref_Key")) {
                 val item = CatalogItem.fromOData(raw)
-                check(item.id.lowercase() in allowed) { "1С вернула элемент вне персональных настроек" }
+                check(item.parentId.lowercase() in allowed) { "1С вернула элемент вне выбранных папок" }
+                // The list is flat; the folder stays in attributes so revoked folders can be pruned from the cache.
                 if (!item.isFolder && !item.attribute("DeletionMark").equals("true", true)) result[item.id.lowercase()] = item.copy(parentId = "")
             }
+            check(result.size <= 100_000) { "Слишком много элементов в выбранных папках" }
             onProgress(result.size)
         }
         return result.values.toList()

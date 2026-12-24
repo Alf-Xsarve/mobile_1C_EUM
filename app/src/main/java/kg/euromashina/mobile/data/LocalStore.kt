@@ -57,8 +57,8 @@ class LocalStore(context: Context, databaseName: String) : SQLiteOpenHelper(cont
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for ((kind, ids) in listOf("products" to settings.products, "customers" to settings.customers)) {
-                catalog(kind).filter { it.isFolder || it.id.lowercase() !in ids }.forEach {
+            for ((kind, groups) in listOf("products" to settings.productGroups, "customers" to settings.customerGroups)) {
+                catalog(kind).filter { it.isFolder || it.group !in groups }.forEach {
                     db.delete("catalog", "kind=? AND id=?", arrayOf(kind, it.id))
                 }
             }
