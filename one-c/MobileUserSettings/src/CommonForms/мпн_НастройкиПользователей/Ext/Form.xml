@@ -361,7 +361,7 @@
 		</Pages>
 	</ChildItems>
 	<Attributes>
-		<Attribute name="АдресПолныхДеревьев" id="1">
+		<Attribute name="АдресВыбора" id="1">
 			<Type>
 				<v8:Type>xs:string</v8:Type>
 				<v8:StringQualifiers>
