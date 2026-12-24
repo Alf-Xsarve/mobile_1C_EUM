@@ -31,7 +31,7 @@ class ConnectionAccessTest {
         compose.onNodeWithText("Адрес базы").assertDoesNotExist()
         compose.onNode(hasSetTextAction() and hasText("Логин 1С")).performTextReplacement("Программист")
         compose.onNodeWithText("Адрес базы").assertDoesNotExist()
-        compose.onNodeWithText("Настроить адрес базы").performClick()
+        compose.onNodeWithText("Настроить адрес базы").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(requested) }
         compose.onNodeWithText("Адрес базы").assertDoesNotExist()
         compose.runOnIdle { state = state.copy(connectionEditorAuthorized = true) }

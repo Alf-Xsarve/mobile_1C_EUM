@@ -64,6 +64,8 @@ private fun loginScanOptions() = ScanOptions()
     .setBeepEnabled(false)
     .setOrientationLocked(false)
     .addExtra(Intents.Scan.CHARACTER_SET, "UTF-8")
+    // The library reads the message only together with this flag.
+    .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, true)
     .addExtra(Intents.Scan.MISSING_CAMERA_PERMISSION_DIALOG_MESSAGE, "Для входа по QR-коду разрешите приложению доступ к камере в настройках телефона.")
 
 @Composable
