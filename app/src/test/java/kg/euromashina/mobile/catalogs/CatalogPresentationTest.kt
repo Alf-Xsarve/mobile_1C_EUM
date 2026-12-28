@@ -9,20 +9,35 @@ class CatalogPresentationTest {
     private val guid = "12345678-1234-1234-1234-123456789abc"
     private val schema = ODataSchema.parse("""
         <Edmx><Schema xmlns="http://schemas.microsoft.com/ado/2009/11/edm" Namespace="S" Alias="Self">
-        <EntityType Name="Catalog_Items"><Property Name="Ref_Key" Type="Edm.Guid"/><Property Name="Description" Type="Edm.String"/>
-          <Property Name="Unit_Key" Type="Edm.Guid"/><Property Name="Rows" Type="Collection(Self.Catalog_Items_Rows_RowType)"/>
+        <EntityType Name="Catalog_Items">
+          <Property Name="Ref_Key" Type="Edm.Guid"/>
+          <Property Name="Description" Type="Edm.String"/>
+          <Property Name="Unit_Key" Type="Edm.Guid"/>
+          <Property Name="Rows" Type="Collection(Self.Catalog_Items_Rows_RowType)"/>
           <NavigationProperty Name="Unit" Relationship="Self.Units" ToRole="End"/>
         </EntityType>
-        <EntityType Name="Catalog_Units"><Property Name="Ref_Key" Type="Edm.Guid"/><Property Name="Description" Type="Edm.String"/></EntityType>
+        <EntityType Name="Catalog_Units">
+          <Property Name="Ref_Key" Type="Edm.Guid"/>
+          <Property Name="Description" Type="Edm.String"/>
+        </EntityType>
         <ComplexType Name="Catalog_Items_Rows_RowType"><Property Name="Unit_Key" Type="Edm.Guid"/></ComplexType>
-        <EntityType Name="Catalog_Items_Rows"><Property Name="Unit_Key" Type="Edm.Guid"/><NavigationProperty Name="Unit" Relationship="Self.Units" ToRole="End"/></EntityType>
+        <EntityType Name="Catalog_Items_Rows">
+          <Property Name="Unit_Key" Type="Edm.Guid"/>
+          <NavigationProperty Name="Unit" Relationship="Self.Units" ToRole="End"/>
+        </EntityType>
         <Association Name="Units"><End Role="End" Type="Self.Catalog_Units"/></Association>
-        <EntityContainer Name="C"><EntitySet Name="Catalog_Items" EntityType="Self.Catalog_Items"/><EntitySet Name="Catalog_Units" EntityType="Self.Catalog_Units"/></EntityContainer>
+        <EntityContainer Name="C">
+          <EntitySet Name="Catalog_Items" EntityType="Self.Catalog_Items"/>
+          <EntitySet Name="Catalog_Units" EntityType="Self.Catalog_Units"/>
+        </EntityContainer>
         </Schema></Edmx>
     """.trimIndent())
 
     @Test fun typedReferencesAndNestedRowsResolveWithoutChangingOriginalJson() {
-        val raw = JSONObject("""{"Ref_Key":"$guid","Description":"Товар","DataVersion":"secret-version","Unit_Key":"$guid","Rows":[{"Unit_Key":"$guid","Количество":2}]}""")
+        val raw = JSONObject("""
+            {"Ref_Key":"$guid","Description":"Товар","DataVersion":"secret-version","Unit_Key":"$guid",
+             "Rows":[{"Unit_Key":"$guid","Количество":2}]}
+        """)
         val before = raw.toString()
         val outline = CatalogPresentation.outline(raw, "Catalog_Items", schema)
         val reference = ReferenceKey("Catalog_Units", guid)

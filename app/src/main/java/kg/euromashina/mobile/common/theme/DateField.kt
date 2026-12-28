@@ -20,8 +20,14 @@ private val russian = Locale.forLanguageTag("ru-RU")
 private fun InRussian(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val localized = remember(context, configuration) { context.createConfigurationContext(Configuration(configuration).apply { setLocale(russian) }) }
-    CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides localized.resources.configuration, content = content)
+    val localized = remember(context, configuration) {
+        context.createConfigurationContext(Configuration(configuration).apply { setLocale(russian) })
+    }
+    CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        content = content,
+    )
 }
 
 /** [date] is kept as yyyy-MM-dd and shown as dd.MM.yyyy. */
@@ -31,15 +37,29 @@ fun DateField(label: String, date: String, onChange: (String) -> Unit, modifier:
     var choosing by remember { mutableStateOf(false) }
     PickerField(label, displayDate(date), { choosing = true }, modifier, enabled, icon = R.drawable.ic_calendar)
     if (!choosing) return
-    // Material counts days in UTC, so the phone time zone must not take part.
-    val state = remember { DatePickerState(russian, initialSelectedDateMillis =
-        (runCatching { LocalDate.parse(date) }.getOrNull() ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()) }
-    DatePickerDialog(onDismissRequest = { choosing = false },
-        confirmButton = { TextButton(onClick = {
-            state.selectedDateMillis?.let { onChange(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
-            choosing = false
-        }, enabled = state.selectedDateMillis != null) { Text("Готово") } },
-        dismissButton = { TextButton(onClick = { choosing = false }) { Text("Отмена") } }) {
+    val state = remember { DatePickerState(russian, initialSelectedDateMillis = toMillis(date)) }
+    DatePickerDialog(
+        onDismissRequest = { choosing = false },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    state.selectedDateMillis?.let { onChange(toDate(it)) }
+                    choosing = false
+                },
+                enabled = state.selectedDateMillis != null,
+            ) { Text("Готово") }
+        },
+        dismissButton = { TextButton(onClick = { choosing = false }) { Text("Отмена") } },
+    ) {
         InRussian { DatePicker(state, showModeToggle = false) }
     }
 }
+
+// Material counts days in UTC, so the phone time zone must not take part.
+
+private fun toMillis(date: String): Long {
+    val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: LocalDate.now()
+    return day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+}
+
+private fun toDate(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().toString()

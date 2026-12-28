@@ -13,6 +13,10 @@ import kg.euromashina.mobile.WorkspaceScreen
 import kg.euromashina.mobile.common.exchange.ODataClient
 import kg.euromashina.mobile.common.exchange.ODataResponse
 import kg.euromashina.mobile.common.exchange.ODataTransport
+import kg.euromashina.mobile.metadataFixture
+import kg.euromashina.mobile.mobileSettingsJson
+import kg.euromashina.mobile.waitFor
+import kg.euromashina.mobile.waitUntilIdle
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -72,7 +76,7 @@ class ConnectionAccessTest {
 
     @Test fun qrLoginAsksBeforeSendingPasswordToNewServer() {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        val metadata = javaClass.getResourceAsStream("/fixtures/em-metadata.xml")!!.bufferedReader().use { it.readText() }
+        val metadata = metadataFixture()
         var clients = 0
         val model = AppViewModel(application) { settings, password ->
             clients++
@@ -82,38 +86,38 @@ class ConnectionAccessTest {
                 when {
                     uri.path.endsWith("\$metadata") -> ODataResponse(200, metadata)
                     auth == null -> ODataResponse(401, "")
-                    uri.path.endsWith("/hs/mobile-settings/settings") -> ODataResponse(200, """{"invoiceFields":{"contract":false,"warehouse":false,"bank":false,"organization":""},"schemaVersion":3,"settingsId":"30000000-0000-0000-0000-000000000099","productGroups":[],"customerGroups":[]}""")
+                    uri.path.endsWith("/hs/mobile-settings/settings") -> ODataResponse(200, mobileSettingsJson())
                     else -> ODataResponse(200, """{"value":[]}""")
                 }
             })
         }
-        fun await(condition: () -> Boolean) {
-            val deadline = System.nanoTime() + 10_000_000_000L
-            while (!condition() && System.nanoTime() < deadline) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
-            assertTrue(condition())
-        }
         val code = """{"url":"https://qr.example.test/EM/odata/standard.odata/","login":"Механик","password":"test"}"""
-        model.loginByQr("чужой код"); await { !model.state.value.busy && model.state.value.message != null }
-        model.loginByQr(code); await { !model.state.value.busy && model.state.value.pendingQr != null }
+        model.loginByQr("чужой код")
+        model.waitFor { !it.busy && it.message != null }
+        model.loginByQr(code)
+        model.waitFor { !it.busy && it.pendingQr != null }
         assertEquals(0, clients)
         model.cancelQr()
         assertNull(model.state.value.pendingQr)
-        model.loginByQr(code); await { !model.state.value.busy && model.state.value.pendingQr != null }
-        model.confirmQr(); await { model.state.value.loggedIn }
+        model.loginByQr(code)
+        model.waitFor { !it.busy && it.pendingQr != null }
+        model.confirmQr()
+        model.waitFor { it.loggedIn }
         assertEquals("Механик", model.state.value.account?.username)
         model.logout()
         // The confirmed address is remembered, so the next scan signs in without a question.
-        await { !model.state.value.busy }
+        model.waitUntilIdle()
         if (model.state.value.loggedIn) model.logout()
-        model.loginByQr(code); await { model.state.value.loggedIn }
+        model.loginByQr(code)
+        model.waitFor { it.loggedIn }
         assertNull(model.state.value.pendingQr)
-        await { !model.state.value.busy }
+        model.waitUntilIdle()
         model.logout()
     }
 
     @Test fun settingsUnlockRequiresSuccessfulOneCAuthentication() {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        val metadata = javaClass.getResourceAsStream("/fixtures/em-metadata.xml")!!.bufferedReader().use { it.readText() }
+        val metadata = metadataFixture()
         val model = AppViewModel(application) { settings, password ->
             ODataClient(settings, password, true, ODataTransport { uri, auth, _ ->
                 when {
@@ -123,17 +127,11 @@ class ConnectionAccessTest {
                 }
             })
         }
-        fun await() {
-            val deadline = System.nanoTime() + 10_000_000_000L
-            while (model.state.value.busy && System.nanoTime() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(10)
-            }
-            assertFalse(model.state.value.busy)
-        }
-        model.authorizeConnectionSettings("Программист", "wrong"); await()
+        model.authorizeConnectionSettings("Программист", "wrong")
+        model.waitUntilIdle()
         assertFalse(model.state.value.connectionEditorAuthorized)
-        model.authorizeConnectionSettings("Программист", "test-correct"); await()
+        model.authorizeConnectionSettings("Программист", "test-correct")
+        model.waitUntilIdle()
         assertTrue(model.state.value.connectionEditorAuthorized)
         assertFalse(model.state.value.loggedIn)
         model.lockConnectionSettings()

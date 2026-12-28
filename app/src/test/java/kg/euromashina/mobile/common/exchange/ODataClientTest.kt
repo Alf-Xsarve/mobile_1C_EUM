@@ -1,17 +1,14 @@
-package kg.euromashina.mobile.common.connection
+package kg.euromashina.mobile.common.exchange
 
 import java.net.URI
 import java.util.Base64
 import kg.euromashina.mobile.catalogs.catalog
-import kg.euromashina.mobile.common.exchange.ODataClient
-import kg.euromashina.mobile.common.exchange.ODataException
-import kg.euromashina.mobile.common.exchange.ODataResponse
-import kg.euromashina.mobile.common.exchange.ODataSchema
-import kg.euromashina.mobile.common.exchange.ODataTransport
+import kg.euromashina.mobile.common.connection.ConnectionSettings
 import org.junit.Assert.*
 import org.junit.Test
 
-class LoginTest {
+/** Sign-in, limits on addresses and page by page reading. */
+class ODataClientTest {
     private val settings = ConnectionSettings("https://example.com/base/", "ТестовыйПользователь")
     private val metadata = """
         <edmx:Edmx xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx">
@@ -39,7 +36,8 @@ class LoginTest {
         assertTrue("Catalog_Номенклатура" in client.authenticate().fields)
         assertEquals(3, calls.size)
         assertNull(calls[1].second)
-        assertEquals("ТестовыйПользователь:test-password", String(Base64.getDecoder().decode(calls[2].second!!.removePrefix("Basic ")), Charsets.UTF_8))
+        val credentials = Base64.getDecoder().decode(calls[2].second!!.removePrefix("Basic "))
+        assertEquals("ТестовыйПользователь:test-password", String(credentials, Charsets.UTF_8))
         assertFalse(client.identity.databaseName.contains("test-password"))
     }
 
@@ -74,7 +72,13 @@ class LoginTest {
     }
 
     @Test fun continuationCannotSendCredentialsToAnotherPublication() {
-        for (next in listOf("https://other.example.com/base/odata/standard.odata/next", "/other/next", "../outside", "%2e%2e/outside")) {
+        val outside = listOf(
+            "https://other.example.com/base/odata/standard.odata/next",
+            "/other/next",
+            "../outside",
+            "%2e%2e/outside",
+        )
+        for (next in outside) {
             var calls = 0
             val client = ODataClient(settings, "test-password", transport = ODataTransport { _, _, _ ->
                 calls++
@@ -98,8 +102,30 @@ class LoginTest {
 
     @Test fun redirectsAreNotFollowed() {
         var calls = 0
-        val client = ODataClient(settings, "test-password", transport = ODataTransport { _, _, _ -> calls++; ODataResponse(302, "") })
+        val client = ODataClient(settings, "test-password", transport = ODataTransport { _, _, _ ->
+            calls++
+            ODataResponse(302, "")
+        })
         assertEquals(302, assertThrows(ODataException::class.java) { client.metadata() }.status)
         assertEquals(1, calls)
+    }
+
+    @Test fun normalizesPublicationAndFullOdataUrl() {
+        val expected = "https://example.com/base/odata/standard.odata/"
+        assertEquals(expected, ODataClient.normalizeUrl("https://example.com/base/").toString())
+        assertEquals(expected, ODataClient.normalizeUrl(expected).toString())
+        assertEquals(expected, ODataClient.normalizeUrl(expected + "\$metadata").toString())
+    }
+
+    @Test fun rejectsCleartextAndCredentialsInUrl() {
+        val rejected = listOf(
+            "http://example.com/base",
+            "https://user:secret@example.com/base",
+            "https://example.com/base?password=x",
+            "file:///base",
+        )
+        for (url in rejected) {
+            assertThrows(IllegalArgumentException::class.java) { ODataClient.normalizeUrl(url) }
+        }
     }
 }

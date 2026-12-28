@@ -1,81 +1,106 @@
 package kg.euromashina.mobile.catalogs
 
-import java.net.URI
 import kg.euromashina.mobile.common.exchange.ODataClient
 import kg.euromashina.mobile.common.exchange.ODataSchema
-import org.json.JSONObject
 
-val EXCHANGE_CATALOGS = listOf("Catalog_Организации", "Catalog_Склады", "Catalog_БанковскиеСчета", "Catalog_Валюты")
+const val ORGANIZATIONS_ENTITY = "Catalog_Организации"
+const val WAREHOUSES_ENTITY = "Catalog_Склады"
+const val BANK_ACCOUNTS_ENTITY = "Catalog_БанковскиеСчета"
+const val CURRENCIES_ENTITY = "Catalog_Валюты"
 
-fun ODataClient.catalog(entity: String, schema: ODataSchema, extraFilter: String = "", onProgress: (Int) -> Unit = {}): List<CatalogItem> {
+/** Code of the som in 1C. Invoices are issued only in it. */
+const val KGS_CODE = "417"
+
+/** Small catalogs that are loaded whole for the invoice fields. */
+val EXCHANGE_CATALOGS = listOf(ORGANIZATIONS_ENTITY, WAREHOUSES_ENTITY, BANK_ACCOUNTS_ENTITY, CURRENCIES_ENTITY)
+
+private const val BATCH_SIZE = 20
+
+private val CATALOG_FIELDS = listOf(
+    "Ref_Key", "Description", "Code", "Parent_Key", "IsFolder", "Артикул", "ИНН", "НаименованиеПолное", "КодПоОКПО", "Услуга",
+    "Owner_Key", "НомерДоговора", "ДатаДоговора", "Организация_Key", "ТипЦен_Key",
+    "СтавкаНДС_Key", "СтавкаНСПТовары_Key", "СтавкаНСПУслуги_Key", "СуммаВключаетНалоги",
+)
+
+private val GROUP_ITEM_FIELDS = listOf(
+    "Ref_Key", "Description", "Code", "Parent_Key", "IsFolder", "DeletionMark",
+    "Артикул", "ИНН", "НаименованиеПолное", "КодПоОКПО", "Услуга",
+)
+
+private val REFERENCE_FIELDS = listOf(
+    "Ref_Key", "Description", "Code", "IsFolder", "DeletionMark",
+    "Owner", "Owner_Type", "Owner_Key", "PredefinedDataName", "ВалютаЦены_Key", "ЦенаВключаетНалоги",
+)
+
+/** Items and folders of one catalog, without those marked for deletion. */
+fun ODataClient.catalog(
+    entity: String,
+    schema: ODataSchema,
+    extraFilter: String = "",
+    onProgress: (Int) -> Unit = {},
+): List<CatalogItem> {
     val fields = schema.fields[entity] ?: error("В OData не опубликован $entity")
     require(fields.containsAll(listOf("Ref_Key", "Description", "Code"))) { "Не подтверждены поля справочника $entity" }
-    val filters = buildList {
+    val filter = buildList {
         if (extraFilter.isNotBlank()) add("($extraFilter)")
         if ("DeletionMark" in fields) add("DeletionMark eq false")
-    }
-    val select = listOf("Ref_Key", "Description", "Code", "Parent_Key", "IsFolder", "Артикул", "ИНН", "НаименованиеПолное", "КодПоОКПО", "Услуга", "Owner_Key", "НомерДоговора", "ДатаДоговора", "Организация_Key", "ТипЦен_Key", "СтавкаНДС_Key", "СтавкаНСПТовары_Key", "СтавкаНСПУслуги_Key", "СуммаВключаетНалоги").filter { it in fields }
-    val order = if ("IsFolder" in fields) "IsFolder desc,Description,Ref_Key" else "Description,Ref_Key"
+    }.joinToString(" and ")
     val result = linkedMapOf<String, CatalogItem>()
-    var skip = 0
-    var next: String? = null
-    val visited = mutableSetOf<URI>()
-    while (true) {
-        val query = "\$format=json&\$select=${ODataClient.encode(select.joinToString(","))}&\$orderby=${ODataClient.encode(order)}&\$top=200&\$skip=$skip" +
-            if (filters.isEmpty()) "" else "&\$filter=" + ODataClient.encode(filters.joinToString(" and "))
-        val path = next ?: "${ODataClient.encode(entity)}?$query"
-        check(visited.add(target(path))) { "Сервер повторяет страницу справочника" }
-        val json = JSONObject(get(path))
-        val rows = json.getJSONArray("value")
-        for (index in 0 until rows.length()) {
-            val row = rows.getJSONObject(index)
-            val item = CatalogItem.fromOData(row)
-            result[item.id] = item
+    readPages(entity, title = "справочника", parameters = { skip ->
+        buildMap {
+            put("\$format", "json")
+            put("\$select", CATALOG_FIELDS.filter { it in fields }.joinToString(","))
+            put("\$orderby", if ("IsFolder" in fields) "IsFolder desc,Description,Ref_Key" else "Description,Ref_Key")
+            put("\$top", "${ODataClient.PAGE_SIZE}")
+            put("\$skip", "$skip")
+            if (filter.isNotEmpty()) put("\$filter", filter)
         }
+    }) { rows ->
+        rows.map(CatalogItem::fromOData).associateByTo(result) { it.id }
         onProgress(result.size)
-        check(result.size <= 100_000) { "Справочник слишком большой для первой версии приложения" }
-        next = listOf("odata.nextLink", "@odata.nextLink").firstNotNullOfOrNull { key ->
-            if (json.isNull(key)) null else json.optString(key).takeIf { it.isNotBlank() }
-        }
-        if (next == null && rows.length() < 200) break
-        skip += rows.length()
-        check(skip <= 100_000) { "Превышен предел загрузки справочника" }
+        check(result.size <= ODataClient.MAX_ROWS) { "Справочник слишком большой для первой версии приложения" }
     }
     return result.values.toList()
 }
 
 /** Items of the allowed folders and of all folders nested in them. */
-fun ODataClient.groupItems(entity: String, groups: Set<String>, schema: ODataSchema, onProgress: (Int) -> Unit = {}): List<CatalogItem> {
+fun ODataClient.groupItems(
+    entity: String,
+    groups: Set<String>,
+    schema: ODataSchema,
+    onProgress: (Int) -> Unit = {},
+): List<CatalogItem> {
     require(entity in setOf(CatalogKind.PRODUCTS.entity, CatalogKind.CUSTOMERS.entity))
-    require(groups.size <= 100_000 && groups.all { ODataClient.GUID.matches(it) && it != EMPTY_REF })
-    val fields = schema.fields[entity] ?: error("В OData не опубликован $entity")
-    require(fields.containsAll(listOf("Ref_Key", "Description", "Parent_Key", "IsFolder"))) { "Опубликуйте Parent_Key и IsFolder для $entity: по ним загружаются элементы выбранных папок" }
-    if (entity == CatalogKind.PRODUCTS.entity) require("Услуга" in fields) { "Опубликуйте признак Услуга номенклатуры для разделения деталей и работ" }
-    val select = listOf("Ref_Key", "Description", "Code", "Parent_Key", "IsFolder", "DeletionMark", "Артикул", "ИНН", "НаименованиеПолное", "КодПоОКПО", "Услуга").filter { it in fields }
+    require(groups.size <= ODataClient.MAX_ROWS && groups.all { ODataClient.GUID.matches(it) && it != EMPTY_REF })
+    val fields = groupItemFields(entity, schema)
+    val select = GROUP_ITEM_FIELDS.filter { it in fields }
+    val undeleted = if ("DeletionMark" in fields) " and DeletionMark eq false" else ""
     val result = linkedMapOf<String, CatalogItem>()
     // Folder to the selected folder that granted it; also protects from cycles.
     val granted = groups.map { it.lowercase() }.associateWithTo(mutableMapOf()) { it }
     var pending = granted.keys.toList()
     while (pending.isNotEmpty()) {
         val nested = mutableListOf<String>()
-        for (batch in pending.chunked(20)) {
-            val allowed = batch.toSet()
-            val filter = batch.joinToString(" or ", "(", ")") { "Parent_Key eq guid'$it'" } + if ("DeletionMark" in fields) " and DeletionMark eq false" else ""
-            for (raw in pagedRows(entity, select, filter, "Description,Ref_Key")) {
-                val item = CatalogItem.fromOData(raw)
-                val parent = item.parentId.lowercase()
-                check(parent in allowed) { "1С вернула элемент вне выбранных папок" }
-                if (item.attribute("DeletionMark").equals("true", true)) continue
+        for (batch in pending.chunked(BATCH_SIZE)) {
+            val filter = batch.joinToString(" or ", "(", ")") { "Parent_Key eq guid'$it'" } + undeleted
+            for (row in pagedRows(entity, select, filter, "Description,Ref_Key")) {
+                val item = CatalogItem.fromOData(row)
                 val id = item.id.lowercase()
-                if (item.isFolder) {
-                    if (id !in granted) { granted[id] = granted.getValue(parent); nested += id }
-                } else {
+                val parent = item.parentId.lowercase()
+                check(parent in batch) { "1С вернула элемент вне выбранных папок" }
+                val group = granted.getValue(parent)
+                if (item.attribute("DeletionMark").equals("true", ignoreCase = true)) continue
+                if (!item.isFolder) {
                     // The list is flat; the selected folder is kept so that a revoked one can be pruned from the cache.
-                    raw.put(GRANTED_BY, granted.getValue(parent))
-                    result[id] = item.copy(parentId = "", attributesJson = raw.toString())
+                    result[id] = item.copy(parentId = "", attributesJson = row.put(GRANTED_BY, group).toString())
+                } else if (id !in granted) {
+                    granted[id] = group
+                    nested += id
                 }
             }
-            check(result.size <= 100_000 && granted.size <= 100_000) { "Слишком много элементов в выбранных папках" }
+            check(result.size <= ODataClient.MAX_ROWS && granted.size <= ODataClient.MAX_ROWS) {
+                "Слишком много элементов в выбранных папках"
+            }
             onProgress(result.size)
         }
         pending = nested
@@ -83,37 +108,22 @@ fun ODataClient.groupItems(entity: String, groups: Set<String>, schema: ODataSch
     return result.values.toList()
 }
 
-fun ODataClient.folderTree(entity: String, folderName: String, schema: ODataSchema, onProgress: (Int) -> Unit = {}): List<CatalogItem> {
-    require(schema.fields[entity].orEmpty().containsAll(listOf("Parent_Key", "IsFolder"))) {
-        "Для загрузки покупателей опубликуйте Parent_Key и IsFolder контрагентов"
+private fun groupItemFields(entity: String, schema: ODataSchema): Set<String> {
+    val fields = schema.fields[entity] ?: error("В OData не опубликован $entity")
+    require(fields.containsAll(listOf("Ref_Key", "Description", "Parent_Key", "IsFolder"))) {
+        "Опубликуйте Parent_Key и IsFolder для $entity: по ним загружаются элементы выбранных папок"
     }
-    val roots = catalog(entity, schema, "IsFolder eq true and Description eq '${folderName.replace("'", "''")}'")
-        .filter { it.isFolder && it.name.trim().equals(folderName, ignoreCase = true) }
-    check(roots.isNotEmpty()) { "Папка «$folderName» не найдена или недоступна. Прежние справочники сохранены" }
-    val result = roots.associateByTo(linkedMapOf()) { it.id }
-    val visited = mutableSetOf<String>()
-    var pending = roots.map { it.id }
-    while (pending.isNotEmpty()) {
-        val folders = pending.filter { visited.add(it) }
-        pending = emptyList()
-        folders.chunked(20).forEach { batch ->
-            require(batch.all { ODataClient.GUID.matches(it) }) { "Некорректная ссылка на папку покупателей" }
-            val filter = batch.joinToString(" or ") { "Parent_Key eq guid'$it'" }
-            val rows = catalog(entity, schema, filter)
-            check(rows.all { it.parentId in batch }) { "Сервер вернул контрагентов вне выбранной папки" }
-            rows.forEach { result[it.id] = it }
-            pending = pending + rows.filter { it.isFolder && it.id !in visited }.map { it.id }
-            check(result.size <= 100_000) { "Слишком много покупателей" }
-            onProgress(result.size)
-        }
+    require(entity != CatalogKind.PRODUCTS.entity || "Услуга" in fields) {
+        "Опубликуйте признак Услуга номенклатуры для разделения деталей и работ"
     }
-    return folderCatalog(result.values.toList(), folderName)
+    return fields
 }
 
 fun ODataClient.references(entity: String, schema: ODataSchema = metadata()): List<CatalogItem> {
     require(entity in EXCHANGE_CATALOGS && entity in schema.fields) { "В OData не опубликован $entity" }
     val fields = schema.fields.getValue(entity)
-    val select = listOf("Ref_Key","Description","Code","IsFolder","DeletionMark","Owner","Owner_Type","Owner_Key","PredefinedDataName","ВалютаЦены_Key","ЦенаВключаетНалоги").filter { it in fields }
-    val rows = pagedRows(entity, select, if ("DeletionMark" in fields) "DeletionMark eq false" else "", "Description,Ref_Key")
-    return rows.map(CatalogItem::fromOData).filter { !it.isFolder }
+    val filter = if ("DeletionMark" in fields) "DeletionMark eq false" else ""
+    return pagedRows(entity, REFERENCE_FIELDS.filter { it in fields }, filter, "Description,Ref_Key")
+        .map(CatalogItem::fromOData)
+        .filter { !it.isFolder }
 }

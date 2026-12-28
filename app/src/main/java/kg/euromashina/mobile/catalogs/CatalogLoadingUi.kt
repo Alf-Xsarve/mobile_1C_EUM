@@ -15,22 +15,22 @@ import kg.euromashina.mobile.common.theme.*
 @Composable
 fun CatalogLoadingScreen(state: AppState, onSync: () -> Unit, onOpenCatalogs: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.screen, vertical = Dimens.small),
-            verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.screen, vertical = Dimens.small),
+            verticalArrangement = Arrangement.spacedBy(Dimens.gap),
+        ) {
             Text("Загрузка данных", style = MaterialTheme.typography.headlineSmall)
-            Text("Последняя успешная загрузка: ${catalogTime(state.lastCatalogSync)}", style = MaterialTheme.typography.bodyMedium)
-            listOf("Номенклатура" to state.products, "Контрагенты" to state.customers).forEach { (title, rows) ->
-                val counts = remember(rows) { rows.count { !it.isFolder } to rows.count { it.isFolder } }
-                Panel { Row(Modifier.padding(Dimens.screen), horizontalArrangement = Arrangement.spacedBy(Dimens.gap), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium)
-                        Hint("Папок: ${counts.second}")
-                    }
-                    Text("${counts.first}", style = MaterialTheme.typography.headlineSmall)
-                } }
-            }
+            Text(
+                "Последняя успешная загрузка: ${catalogTime(state.lastCatalogSync)}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            CatalogCount("Номенклатура", state.products)
+            CatalogCount("Контрагенты", state.customers)
             state.syncError?.let { ErrorNote(it) }
-            Hint("Загружаются папки, отмеченные для вас в 1С, вместе с вложенными. Данные обновляются сами при входе и каждые 15 минут, пока приложение открыто.")
+            Hint(
+                "Загружаются папки, отмеченные для вас в 1С, вместе с вложенными. " +
+                    "Данные обновляются сами при входе и каждые 15 минут, пока приложение открыто.",
+            )
         }
         BottomPanel {
             if (state.catalogSyncing) {
@@ -38,8 +38,32 @@ fun CatalogLoadingScreen(state: AppState, onSync: () -> Unit, onOpenCatalogs: ()
                 Text(state.syncProgress ?: "Выполняется запрос к 1С…", style = MaterialTheme.typography.bodyMedium)
             }
             if (state.demoMode) Hint("Открыт учебный режим. Для загрузки войдите под пользователем 1С.")
-            MainButton("Загрузить из 1С", onSync, Modifier.fillMaxWidth().testTag("catalog-sync"), !state.catalogSyncing && !state.demoMode, R.drawable.ic_download)
+            MainButton(
+                "Загрузить из 1С",
+                onSync,
+                Modifier.fillMaxWidth().testTag("catalog-sync"),
+                !state.catalogSyncing && !state.demoMode,
+                R.drawable.ic_download,
+            )
             SecondButton("Открыть списки", onOpenCatalogs, Modifier.fillMaxWidth().testTag("open-catalogs"))
+        }
+    }
+}
+
+@Composable
+private fun CatalogCount(title: String, rows: List<CatalogItem>) {
+    val (folders, items) = remember(rows) { rows.partition { it.isFolder }.let { it.first.size to it.second.size } }
+    Panel {
+        Row(
+            Modifier.padding(Dimens.screen),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Hint("Папок: $folders")
+            }
+            Text("$items", style = MaterialTheme.typography.headlineSmall)
         }
     }
 }

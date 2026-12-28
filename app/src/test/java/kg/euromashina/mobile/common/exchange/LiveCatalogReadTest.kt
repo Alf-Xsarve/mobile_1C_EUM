@@ -28,7 +28,8 @@ class LiveCatalogReadTest {
             val labels = mutableMapOf<ReferenceKey, String>()
             references.groupBy { it.collection }.forEach { (collection, keys) ->
                 keys.chunked(20).forEach { batch ->
-                    client.labels(collection, batch.map { it.id }, schema).forEach { (key, value) -> labels[ReferenceKey(collection, key.lowercase())] = value }
+                    client.labels(collection, batch.map { it.id }, schema)
+                        .forEach { (key, value) -> labels[ReferenceKey(collection, key.lowercase())] = value }
                 }
             }
             val display = CatalogPresentation.resolve(outline, labels)

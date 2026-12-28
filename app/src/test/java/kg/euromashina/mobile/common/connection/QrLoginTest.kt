@@ -13,14 +13,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QrLoginTest {
-    private fun text(url: Any? = "https://example.test/EM/odata/standard.odata/", login: Any? = "Механик Тест", password: Any? = "п\"а;р:о\\ль") =
-        JSONObject().put("url", url).put("login", login).put("password", password).toString()
+    private fun text(
+        url: Any? = "https://example.test/EM/odata/standard.odata/",
+        login: Any? = "Механик Тест",
+        password: Any? = "п\"а;р:о\\ль",
+    ): String = JSONObject().put("url", url).put("login", login).put("password", password).toString()
 
     @Test fun cyrillicLoginAndPasswordSurviveRealQrCode() {
         val size = 400
         val matrix = QRCodeWriter().encode(text(), BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.CHARACTER_SET to "UTF-8"))
         val pixels = IntArray(size * size) { if (matrix.get(it % size, it / size)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
-        val decoded = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(size, size, pixels))), mapOf(DecodeHintType.CHARACTER_SET to "UTF-8")).text
+        val picture = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(size, size, pixels)))
+        val decoded = QRCodeReader().decode(picture, mapOf(DecodeHintType.CHARACTER_SET to "UTF-8")).text
         val qr = QrLogin.parse(decoded)
         assertEquals("https://example.test/EM/odata/standard.odata/", qr.settings.url)
         assertEquals("Механик Тест", qr.settings.username)

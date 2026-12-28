@@ -1,6 +1,7 @@
 package kg.euromashina.mobile.common.connection
 
 import java.net.URI
+import java.net.URISyntaxException
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -15,11 +16,21 @@ class QrLogin(val settings: ConnectionSettings, val password: String) {
 
         fun parse(text: String, allowDevelopmentHttp: Boolean = false): QrLogin {
             // The cause is dropped on purpose: a JSON error quotes the scanned text with the password.
-            val json = try { JSONObject(text.trim().removePrefix("\uFEFF")) } catch (_: JSONException) { throw IllegalArgumentException(FORMAT) }
-            val values = listOf("url", "login", "password").map { json.opt(it) as? String ?: throw IllegalArgumentException(FORMAT) }
-            val url = try { URI(values[0].trim()); values[0] } catch (_: java.net.URISyntaxException) { throw IllegalArgumentException("Некорректный адрес OData в QR-коде") }
-            val identity = AccountIdentity.create(ConnectionSettings(url, values[1]), allowDevelopmentHttp)
-            return QrLogin(ConnectionSettings(identity.publication, identity.username), values[2])
+            val json = try {
+                JSONObject(text.trim().removePrefix("\uFEFF"))
+            } catch (_: JSONException) {
+                throw IllegalArgumentException(FORMAT)
+            }
+            val (url, login, password) = listOf("url", "login", "password").map { name ->
+                json.opt(name) as? String ?: throw IllegalArgumentException(FORMAT)
+            }
+            try {
+                URI(url.trim())
+            } catch (_: URISyntaxException) {
+                throw IllegalArgumentException("Некорректный адрес OData в QR-коде")
+            }
+            val identity = AccountIdentity.create(ConnectionSettings(url, login), allowDevelopmentHttp)
+            return QrLogin(ConnectionSettings(identity.publication, identity.username), password)
         }
     }
 }

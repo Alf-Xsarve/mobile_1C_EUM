@@ -1,87 +1,153 @@
 package kg.euromashina.mobile.documents.invoice
 
+import java.math.BigDecimal
+import kg.euromashina.mobile.catalogs.BANK_ACCOUNTS_ENTITY
+import kg.euromashina.mobile.catalogs.CURRENCIES_ENTITY
 import kg.euromashina.mobile.catalogs.CatalogKind
+import kg.euromashina.mobile.catalogs.KGS_CODE
+import kg.euromashina.mobile.catalogs.ORGANIZATIONS_ENTITY
+import kg.euromashina.mobile.catalogs.WAREHOUSES_ENTITY
 import kg.euromashina.mobile.catalogs.contracts.CONTRACTS_ENTITY
 import kg.euromashina.mobile.common.exchange.ODataClient
 import kg.euromashina.mobile.common.exchange.ODataException
+import kg.euromashina.mobile.common.exchange.ODataSchema
 import kg.euromashina.mobile.documents.workorder.WorkOrder
 import kg.euromashina.mobile.documents.workorder.WorkOrderStatus
+import org.json.JSONArray
 import org.json.JSONObject
+
+/** Answers by which 1C refuses a request instead of failing in the middle of it. */
+private val REFUSALS = setOf(400, 401, 403, 404, 405, 415, 422)
+
+private val REQUIRED_FIELDS = listOf(
+    "Организация_Key", "Контрагент_Key", "ДоговорКонтрагента_Key", "БанковскийСчет_Key", "ВалютаДокумента_Key",
+    "Товары", "Услуги", "Комментарий",
+)
+
+private val COMPARED_FIELDS = listOf(
+    "Организация_Key", "Склад_Key", "Контрагент_Key", "ДоговорКонтрагента_Key", "БанковскийСчет_Key", "ВалютаДокумента_Key",
+    "СтавкаНДС_Key", "СтавкаНСП_Key", "СтавкаНСПУслуги_Key", "МестоПоставки", "Комментарий",
+)
+
+private val COMPARED_AMOUNTS = listOf("Количество", "Цена", "Сумма", "СуммаНДС", "СуммаНСП", "Всего", "СуммаСкидки")
 
 /** A persisted SENDING state is never automatically POSTed again. */
 class InvoiceSender(private val client: ODataClient, private val save: (WorkOrder) -> Unit) {
-    fun send(invoice: WorkOrder): WorkOrder {
-        if (invoice.status == WorkOrderStatus.SENT) return invoice
+    fun send(order: WorkOrder): WorkOrder {
+        if (order.status == WorkOrderStatus.SENT) return order
         var posted = false
-        var payloadSnapshot = invoice.exchangePayload
-        fun finish(status: WorkOrderStatus, message: String, remote: JSONObject? = null): WorkOrder = invoice.copy(status = status, message = message,
-            exchangePayload = payloadSnapshot, remoteId = remote?.optString("Ref_Key") ?: invoice.remoteId, remoteNumber = remote?.optString("Number") ?: invoice.remoteNumber).also(save)
+        var current = order
         return try {
-            val payload = if (invoice.status in setOf(WorkOrderStatus.SENDING,WorkOrderStatus.UNCERTAIN) && payloadSnapshot.isNotBlank())
-                JSONObject(payloadSnapshot) else invoicePayload(invoice)
-            payloadSnapshot = payload.toString()
-            val existing = client.findInvoice(invoiceMarker(invoice))
-            if (existing.isNotEmpty()) {
-                if (existing.size == 1 && matches(existing.single(), payload)) finish(WorkOrderStatus.SENT,"Подтверждено в 1С",existing.single())
-                else finish(WorkOrderStatus.UNCERTAIN,"Найден документ с отличающимися данными или несколько документов. Проверьте 1С")
-            } else if (invoice.status == WorkOrderStatus.UNCERTAIN || invoice.status == WorkOrderStatus.SENDING) {
-                finish(WorkOrderStatus.UNCERTAIN,"Документ пока не найден. Повторное создание заблокировано до проверки в 1С")
-            } else {
-                validateReferences(invoice)
-                save(invoice.copy(status = WorkOrderStatus.SENDING,message = "Отправка в 1С",exchangePayload = payloadSnapshot))
-                posted = true
-                client.createInvoice(payload)
-                val confirmed = client.findInvoice(invoiceMarker(invoice))
-                if (confirmed.size == 1 && matches(confirmed.single(), payload)) finish(WorkOrderStatus.SENT,"Непроведённый счёт создан в 1С",confirmed.single())
-                else finish(WorkOrderStatus.UNCERTAIN,"Ответ получен, но состав счёта ещё не подтверждён. Выполните сверку")
-            }
-        } catch (error: Exception) {
-            val rejected = error is ODataException && error.status in setOf(400,401,403,404,405,415,422)
-            val uncertain = invoice.status in setOf(WorkOrderStatus.SENDING,WorkOrderStatus.UNCERTAIN) || (posted && !rejected)
-            finish(if (uncertain) WorkOrderStatus.UNCERTAIN else WorkOrderStatus.ERROR,
-                if (posted && !rejected) "Связь прервалась или ответ неоднозначен. Нужна сверка с 1С" else error.message ?: "Ошибка отправки")
-                .also { if (error is ODataException && error.status == 401) throw error }
-        }
-    }
-
-    private fun validateReferences(invoice: WorkOrder) {
-        val schema = client.metadata()
-        val a = invoice.accounting
-        val required = listOf("Организация_Key","Контрагент_Key","ДоговорКонтрагента_Key","БанковскийСчет_Key","ВалютаДокумента_Key","Товары","Услуги","Комментарий")
-        require(schema.fields[INVOICE_ENTITY].orEmpty().containsAll(required)) { "Счёт не полностью опубликован в OData" }
-        fun record(entity: String, id: String): JSONObject = client.record(entity,id,schema).also { require(!it.optBoolean("DeletionMark")) { "Объект помечен на удаление: $entity" } }
-        val contract = record(CONTRACTS_ENTITY,invoice.contract!!.id)
-        require(contract.optString("Owner_Key").equals(invoice.customer.id,true) && contract.optString("Организация_Key").equals(a.organization,true)) { "Договор или его настройки в 1С изменились" }
-        record("Catalog_Организации",a.organization)
-        record(CatalogKind.CUSTOMERS.entity,invoice.customer.id)
-        require(record("Catalog_Валюты",a.currency).optString("Code") == "417") { "Валюта документа должна быть KGS (417)" }
-        val bank = record("Catalog_БанковскиеСчета",a.bank)
-        require(bank.optString("Owner").equals(a.organization,true) && bank.optString("Owner_Type").endsWith("Catalog_Организации") && !bank.optBoolean("ВАрхиве")) { "Банковский счёт должен принадлежать организации" }
-        if (invoice.lines.isNotEmpty()) require(!record("Catalog_Склады",a.warehouse).optBoolean("IsFolder")) { "Выберите склад, а не папку" }
-        (invoice.lines + invoice.services).distinctBy { it.item.id }.forEach { line ->
-            val raw = record(CatalogKind.PRODUCTS.entity,line.item.id)
-            require(!raw.optBoolean("IsFolder") && raw.optBoolean("Услуга") == line.item.isService) { "Изменился вид номенклатуры ${line.item.name}" }
-        }
-    }
-
-    companion object {
-        fun matches(remote: JSONObject, expected: JSONObject): Boolean = runCatching {
-            require(ODataClient.GUID.matches(remote.getString("Ref_Key")) && !remote.optBoolean("DeletionMark"))
-            for (field in listOf("Организация_Key","Склад_Key","Контрагент_Key","ДоговорКонтрагента_Key","БанковскийСчет_Key","ВалютаДокумента_Key","СтавкаНДС_Key","СтавкаНСП_Key","СтавкаНСПУслуги_Key","МестоПоставки","Комментарий")) require(remote.getString(field) == expected.getString(field))
-            require(remote.getBoolean("СуммаВключаетНалоги") == expected.getBoolean("СуммаВключаетНалоги"))
-            require(remote.get("СуммаДокумента").toString().toBigDecimal().compareTo(expected.get("СуммаДокумента").toString().toBigDecimal()) == 0)
-            for (section in listOf("Товары","Услуги")) {
-                val left = remote.getJSONArray(section); val right = expected.getJSONArray(section)
-                require(left.length() == right.length())
-                for (index in 0 until right.length()) {
-                    val l = left.getJSONObject(index); val r = right.getJSONObject(index)
-                    require(l.getString("Номенклатура_Key") == r.getString("Номенклатура_Key"))
-                    require(l.getString("СтавкаНСП_Key") == r.getString("СтавкаНСП_Key"))
-                    for (field in listOf("Количество","Цена","Сумма","СуммаНДС","СуммаНСП","Всего","СуммаСкидки")) require(l.get(field).toString().toBigDecimal().compareTo(r.get(field).toString().toBigDecimal()) == 0)
-                    if (section == "Услуги") require(l.optString("ДополнительныеСведения") == r.optString("ДополнительныеСведения"))
+            // An unconfirmed invoice is compared with what was really sent, not with a newly built request.
+            val payload =
+                if (order.status.unconfirmed && order.exchangePayload.isNotBlank()) JSONObject(order.exchangePayload)
+                else invoicePayload(order)
+            current = order.copy(exchangePayload = payload.toString())
+            val existing = client.findInvoice(invoiceMarker(order))
+            when {
+                existing.isNotEmpty() -> confirm(
+                    current, existing, payload,
+                    success = "Подтверждено в 1С",
+                    failure = "Найден документ с отличающимися данными или несколько документов. Проверьте 1С",
+                )
+                order.status.unconfirmed ->
+                    finish(current, WorkOrderStatus.UNCERTAIN, "Документ пока не найден. Повторное создание заблокировано до проверки в 1С")
+                else -> {
+                    checkReferences(order)
+                    finish(current, WorkOrderStatus.SENDING, "Отправка в 1С")
+                    posted = true
+                    client.createInvoice(payload)
+                    confirm(
+                        current, client.findInvoice(invoiceMarker(order)), payload,
+                        success = "Непроведённый счёт создан в 1С",
+                        failure = "Ответ получен, но состав счёта ещё не подтверждён. Выполните сверку",
+                    )
                 }
             }
-            true
+        } catch (error: Exception) {
+            val replyLost = posted && !(error is ODataException && error.status in REFUSALS)
+            val status = if (order.status.unconfirmed || replyLost) WorkOrderStatus.UNCERTAIN else WorkOrderStatus.ERROR
+            val message =
+                if (replyLost) "Связь прервалась или ответ неоднозначен. Нужна сверка с 1С"
+                else error.message ?: "Ошибка отправки"
+            val failed = finish(current, status, message)
+            if (error is ODataException && error.status == 401) throw error
+            failed
+        }
+    }
+
+    private fun confirm(order: WorkOrder, found: List<JSONObject>, payload: JSONObject, success: String, failure: String): WorkOrder {
+        val invoice = found.singleOrNull()?.takeIf { matches(it, payload) }
+            ?: return finish(order, WorkOrderStatus.UNCERTAIN, failure)
+        val confirmed = order.copy(remoteId = invoice.optString("Ref_Key"), remoteNumber = invoice.optString("Number"))
+        return finish(confirmed, WorkOrderStatus.SENT, success)
+    }
+
+    private fun finish(order: WorkOrder, status: WorkOrderStatus, message: String): WorkOrder =
+        order.copy(status = status, message = message).also(save)
+
+    /** Catalogs on the phone may be out of date, so everything the invoice refers to is checked in 1C before sending. */
+    private fun checkReferences(order: WorkOrder) {
+        val schema = client.metadata()
+        val accounting = order.accounting
+        require(schema.fields[INVOICE_ENTITY].orEmpty().containsAll(REQUIRED_FIELDS)) { "Счёт не полностью опубликован в OData" }
+        val contract = record(CONTRACTS_ENTITY, order.contract!!.id, schema)
+        require(contract.refersTo("Owner_Key", order.customer.id) && contract.refersTo("Организация_Key", accounting.organization)) {
+            "Договор или его настройки в 1С изменились"
+        }
+        record(ORGANIZATIONS_ENTITY, accounting.organization, schema)
+        record(CatalogKind.CUSTOMERS.entity, order.customer.id, schema)
+        val currency = record(CURRENCIES_ENTITY, accounting.currency, schema)
+        require(currency.optString("Code") == KGS_CODE) { "Валюта документа должна быть KGS (417)" }
+        val bank = record(BANK_ACCOUNTS_ENTITY, accounting.bank, schema)
+        val ownBank = bank.refersTo("Owner", accounting.organization) && bank.optString("Owner_Type").endsWith(ORGANIZATIONS_ENTITY)
+        require(ownBank && !bank.optBoolean("ВАрхиве")) { "Банковский счёт должен принадлежать организации" }
+        if (order.lines.isNotEmpty()) {
+            val warehouse = record(WAREHOUSES_ENTITY, accounting.warehouse, schema)
+            require(!warehouse.optBoolean("IsFolder")) { "Выберите склад, а не папку" }
+        }
+        (order.lines + order.services).map { it.item }.distinctBy { it.id }.forEach { item ->
+            val product = record(CatalogKind.PRODUCTS.entity, item.id, schema)
+            require(!product.optBoolean("IsFolder") && product.optBoolean("Услуга") == item.isService) {
+                "Изменился вид номенклатуры ${item.name}"
+            }
+        }
+    }
+
+    private fun record(entity: String, id: String, schema: ODataSchema): JSONObject {
+        val record = client.record(entity, id, schema)
+        require(!record.optBoolean("DeletionMark")) { "Объект помечен на удаление: $entity" }
+        return record
+    }
+
+    private fun JSONObject.refersTo(field: String, id: String): Boolean = optString(field).equals(id, ignoreCase = true)
+
+    companion object {
+        /** True when the invoice in 1C has the same content as the request of the app. A missing field is a difference. */
+        fun matches(remote: JSONObject, expected: JSONObject): Boolean = runCatching {
+            ODataClient.GUID.matches(remote.getString("Ref_Key")) && !remote.optBoolean("DeletionMark") &&
+                COMPARED_FIELDS.all { remote.getString(it) == expected.getString(it) } &&
+                remote.getBoolean("СуммаВключаетНалоги") == expected.getBoolean("СуммаВключаетНалоги") &&
+                sameAmount(remote, expected, "СуммаДокумента") &&
+                sameRows(remote.getJSONArray("Товары"), expected.getJSONArray("Товары"), ::sameGoods) &&
+                sameRows(remote.getJSONArray("Услуги"), expected.getJSONArray("Услуги"), ::sameService)
         }.getOrDefault(false)
+
+        private fun sameRows(remote: JSONArray, expected: JSONArray, same: (JSONObject, JSONObject) -> Boolean): Boolean =
+            remote.length() == expected.length() &&
+                (0 until expected.length()).all { same(remote.getJSONObject(it), expected.getJSONObject(it)) }
+
+        private fun sameGoods(remote: JSONObject, expected: JSONObject): Boolean =
+            listOf("Номенклатура_Key", "СтавкаНСП_Key").all { remote.getString(it) == expected.getString(it) } &&
+                COMPARED_AMOUNTS.all { sameAmount(remote, expected, it) }
+
+        private fun sameService(remote: JSONObject, expected: JSONObject): Boolean = sameGoods(remote, expected) &&
+            remote.optString("ДополнительныеСведения") == expected.optString("ДополнительныеСведения")
+
+        /** By value: 1C may return 100 as 100.00. */
+        private fun sameAmount(remote: JSONObject, expected: JSONObject, field: String): Boolean =
+            amount(remote, field).compareTo(amount(expected, field)) == 0
+
+        private fun amount(json: JSONObject, field: String): BigDecimal = json.get(field).toString().toBigDecimal()
     }
 }

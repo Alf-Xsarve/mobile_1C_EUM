@@ -25,11 +25,19 @@ internal fun StatusBadge(status: WorkOrderStatus) = Badge(status.label, when (st
 
 /** Name of a part or a service, how it was counted and its sum. */
 @Composable
-internal fun LineRow(line: WorkOrderLine, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.tiny)) {
+internal fun LineRow(line: WorkOrderLine, modifier: Modifier = Modifier) = Column(
+    modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(Dimens.tiny),
+) {
+    val unit = if (line.hourly) "ч" else "ед."
     Text(line.workDescription.ifBlank { line.item.name }, style = MaterialTheme.typography.bodyLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.small), verticalAlignment = Alignment.CenterVertically) {
-        Text("${line.quantity.displayQuantity()} ${if (line.hourly) "ч" else "ед."} × ${line.price.displayAmount()}", Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "${line.quantity.displayQuantity()} $unit × ${line.price.displayAmount()}",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(line.total.displayMoney(), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
     }
 }

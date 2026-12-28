@@ -36,81 +36,116 @@ class ODataClient(
         val probe = "${encode(entity)}?\$format=json&\$top=0"
         // Public metadata alone does not prove that 1C checked this user's credentials.
         val anonymous = transport.get(target(probe), null, "application/json")
-        if (anonymous.status in 200..299) error("Публикация разрешает доступ без проверки пользователя. Отключите вход с фиксированной учётной записью в настройках публикации 1С")
+        if (anonymous.status in 200..299) error(
+            "Публикация разрешает доступ без проверки пользователя. " +
+                "Отключите вход с фиксированной учётной записью в настройках публикации 1С",
+        )
         if (anonymous.status != 401 && anonymous.status != 403) throw ODataException(anonymous.status)
         JSONObject(get(probe)).getJSONArray("value")
         return schema
     }
 
-    internal fun pagedRows(entity: String, select: List<String>, filter: String, order: String): List<JSONObject> {
-        val result = mutableListOf<JSONObject>()
+    /**
+     * Reads a list page by page until the server has no more rows.
+     * [parameters] are built for the number of rows already read; [title] names the list in an error.
+     */
+    internal fun readPages(entity: String, title: String, parameters: (Int) -> Map<String, String>, onPage: (List<JSONObject>) -> Unit) {
+        val visited = mutableSetOf<URI>()
         var skip = 0
         var next: String? = null
-        val visited = mutableSetOf<URI>()
         while (true) {
-            val parameters = mapOf("\$format" to "json", "\$select" to select.joinToString(","), "\$filter" to filter, "\$orderby" to order, "\$top" to "200", "\$skip" to skip.toString()).filterValues { it.isNotBlank() }
-            val query = parameters.entries.joinToString("&") { "${it.key}=${encode(it.value)}" }
-            val path = next ?: "${encode(entity)}?$query"
-            check(visited.add(target(path))) { "Сервер повторяет страницу $entity" }
+            val path = next ?: listPath(entity, parameters(skip))
+            check(visited.add(target(path))) { "Сервер повторяет страницу $title" }
             val page = JSONObject(get(path))
-            val rows = page.getJSONArray("value")
-            for (i in 0 until rows.length()) result += rows.getJSONObject(i)
-            check(result.size <= 100_000) { "Слишком много записей $entity" }
-            next = listOf("odata.nextLink","@odata.nextLink").firstNotNullOfOrNull { page.optString(it).takeUnless { value -> value.isBlank() || value == "null" } }
-            if (next == null && rows.length() < 200) return result
-            skip += rows.length()
+            val rows = page.getJSONArray("value").objects()
+            onPage(rows)
+            next = nextPage(page)
+            if (next == null && rows.size < PAGE_SIZE) return
+            skip += rows.size
+            check(skip <= MAX_ROWS) { "Превышен предел загрузки справочника" }
         }
+    }
+
+    private fun nextPage(page: JSONObject): String? = listOf("odata.nextLink", "@odata.nextLink").firstNotNullOfOrNull { key ->
+        page.optString(key).takeUnless { it.isBlank() || it == "null" }
+    }
+
+    internal fun pagedRows(entity: String, select: List<String>, filter: String, order: String): List<JSONObject> {
+        val result = mutableListOf<JSONObject>()
+        readPages(entity, title = entity, parameters = { skip ->
+            mapOf(
+                "\$format" to "json",
+                "\$select" to select.joinToString(","),
+                "\$filter" to filter,
+                "\$orderby" to order,
+                "\$top" to "$PAGE_SIZE",
+                "\$skip" to "$skip",
+            ).filterValues { it.isNotBlank() }
+        }) { rows ->
+            result += rows
+            check(result.size <= MAX_ROWS) { "Слишком много записей $entity" }
+        }
+        return result
     }
 
     fun record(collection: String, id: String, schema: ODataSchema = metadata()): JSONObject {
         require(collection in schema.fields && GUID.matches(id)) { "Некорректная ссылка на элемент" }
-        val rows = readRows(collection, mapOf("\$top" to "1", "\$filter" to "Ref_Key eq guid'$id'"))
-        if (rows.length() == 0) error("Элемент удалён или недоступен текущему пользователю")
-        check(rows.getJSONObject(0).optString("Ref_Key").equals(id, ignoreCase = true)) { "Сервер вернул другой элемент справочника" }
-        return rows.getJSONObject(0)
+        val row = readRows(collection, mapOf("\$top" to "1", "\$filter" to "Ref_Key eq guid'$id'")).firstOrNull()
+            ?: error("Элемент удалён или недоступен текущему пользователю")
+        check(row.optString("Ref_Key").equals(id, ignoreCase = true)) { "Сервер вернул другой элемент справочника" }
+        return row
     }
 
     fun labels(collection: String, ids: List<String>, schema: ODataSchema = metadata()): Map<String, String> {
         require(collection in schema.fields && ids.size <= 20 && ids.all { GUID.matches(it) }) { "Некорректные ссылки" }
         if (ids.isEmpty()) return emptyMap()
-        val select = listOf("Ref_Key", "Description", "Наименование", "НаименованиеПолное", "Presentation", "Number", "Date", "Code").filter { it in schema.fields.getValue(collection) }
-        val rows = readRows(collection, mapOf("\$top" to ids.size.toString(), "\$select" to select.joinToString(","),
-            "\$filter" to ids.joinToString(" or ") { "Ref_Key eq guid'$it'" }))
-        return buildMap {
-            for (index in 0 until rows.length()) {
-                val row = rows.getJSONObject(index)
-                val label = listOf("Description", "Наименование", "НаименованиеПолное", "Presentation").firstNotNullOfOrNull {
-                    row.optString(it).takeIf { value -> !row.isNull(it) && value.isNotBlank() }
-                } ?: row.optString("Number").takeIf { it.isNotBlank() }?.let { "№ $it · ${row.optString("Date").take(10)}" }
-                    ?: row.optString("Code").takeIf { it.isNotBlank() }?.let { "Код $it" }
-                if (label != null) put(row.getString("Ref_Key"), label)
-            }
-        }
+        val published = schema.fields.getValue(collection)
+        val rows = readRows(collection, mapOf(
+            "\$top" to ids.size.toString(),
+            "\$select" to LABEL_FIELDS.filter { it in published }.joinToString(","),
+            "\$filter" to ids.joinToString(" or ") { "Ref_Key eq guid'$it'" },
+        ))
+        return rows.mapNotNull { row -> label(row)?.let { row.getString("Ref_Key") to it } }.toMap()
     }
 
-    internal fun readRows(collection: String, parameters: Map<String, String>): org.json.JSONArray {
-        val query = (mapOf("\$format" to "json") + parameters).entries.joinToString("&") { "${it.key}=${encode(it.value)}" }
-        return JSONObject(get("${encode(collection)}?$query")).getJSONArray("value")
+    /** A name if there is one, otherwise a number with a date for a document or a code. */
+    private fun label(row: JSONObject): String? {
+        val name = NAME_FIELDS.firstNotNullOfOrNull { field ->
+            row.optString(field).takeIf { !row.isNull(field) && it.isNotBlank() }
+        }
+        return name
+            ?: row.optString("Number").takeIf { it.isNotBlank() }?.let { "№ $it · ${row.optString("Date").take(10)}" }
+            ?: row.optString("Code").takeIf { it.isNotBlank() }?.let { "Код $it" }
     }
+
+    internal fun readRows(collection: String, parameters: Map<String, String>): List<JSONObject> =
+        JSONObject(get(listPath(collection, mapOf("\$format" to "json") + parameters))).getJSONArray("value").objects()
+
+    private fun listPath(collection: String, parameters: Map<String, String>): String =
+        encode(collection) + "?" + parameters.entries.joinToString("&") { "${it.key}=${encode(it.value)}" }
 
     fun create(collection: String, payload: JSONObject): JSONObject {
         val response = transport.post(target("${encode(collection)}?\$format=json"), authorization, payload.toString())
-        if (response.status !in 200..299) {
-            val detail = runCatching { JSONObject(response.body).optJSONObject("odata.error")?.optJSONObject("message")?.optString("value").orEmpty() }.getOrDefault("")
-            throw ODataException(response.status, detail)
-        }
+        if (response.status !in 200..299) throw ODataException(response.status, errorDetail(response.body))
         return JSONObject(response.body)
     }
 
+    private fun errorDetail(body: String): String = runCatching {
+        JSONObject(body).optJSONObject("odata.error")?.optJSONObject("message")?.optString("value").orEmpty()
+    }.getOrDefault("")
+
     /** HTTP service of the mobile settings extension, called as the signed-in user. */
-    internal fun service(path: String): ODataResponse = transport.get(serviceTarget(path), authorization, "application/json")
+    internal fun service(path: String): ODataResponse =
+        transport.get(serviceTarget(path), authorization, "application/json")
 
     /** Shows whether the service lets a caller in without credentials. */
-    internal fun serviceStatusWithoutUser(path: String): Int = transport.get(serviceTarget(path), null, "application/json").status
+    internal fun serviceStatusWithoutUser(path: String): Int =
+        transport.get(serviceTarget(path), null, "application/json").status
 
     internal fun serviceFile(path: String): BinaryResponse = transport.getBytes(serviceTarget(path), authorization)
 
-    private fun serviceTarget(path: String) = URI(base.toASCIIString().removeSuffix("odata/standard.odata/") + "hs/mobile-settings/" + path)
+    private fun serviceTarget(path: String) =
+        URI(base.toASCIIString().removeSuffix("odata/standard.odata/") + "hs/mobile-settings/" + path)
 
     internal fun target(path: String): URI = base.resolve(path).normalize().also { target ->
         require(target.scheme == base.scheme && target.host == base.host && target.port == base.port &&
@@ -127,7 +162,14 @@ class ODataClient(
     }
 
     companion object {
+        /** A shorter page without a link to the next one is the last. */
+        const val PAGE_SIZE = 200
+        const val MAX_ROWS = 100_000
         val GUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+        private val NAME_FIELDS = listOf("Description", "Наименование", "НаименованиеПолное", "Presentation")
+        private val LABEL_FIELDS = listOf("Ref_Key") + NAME_FIELDS + listOf("Number", "Date", "Code")
+
         fun normalizeUrl(text: String, allowDevelopmentHttp: Boolean = false): URI {
             val input = URI(text.trim().trimEnd('/').removeSuffix("/\$metadata"))
             // Debug builds only: publications without HTTPS come from the QR code, so their addresses are not known in advance.
@@ -137,10 +179,14 @@ class ODataClient(
                 "Укажите HTTPS-адрес без логина, пароля и параметров. В тестовой сборке также доступен адрес HTTP"
             }
             require(!input.path.orEmpty().contains("..")) { "Некорректный путь публикации" }
-            val url = URI(input.scheme, null, input.host.lowercase(java.util.Locale.ROOT),
-                if (input.port == if (input.scheme == "https") 443 else 80) -1 else input.port, input.path, null, null).toASCIIString()
+            val defaultPort = if (input.scheme == "https") 443 else 80
+            val port = if (input.port == defaultPort) -1 else input.port
+            val url = URI(input.scheme, null, input.host.lowercase(Locale.ROOT), port, input.path, null, null).toASCIIString()
             return URI(if (input.path.endsWith("/odata/standard.odata")) "$url/" else "$url/odata/standard.odata/")
         }
+
         internal fun encode(value: String) = URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
     }
 }
+
+internal fun JSONArray.objects(): List<JSONObject> = (0 until length()).map(::getJSONObject)

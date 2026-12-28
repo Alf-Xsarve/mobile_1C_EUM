@@ -16,30 +16,45 @@ import kg.euromashina.mobile.common.connection.LoginScreen
 import kg.euromashina.mobile.common.connection.QrServerDialog
 import kg.euromashina.mobile.common.connection.loginScanOptions
 import kg.euromashina.mobile.common.theme.EuroTheme
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Dark system icons whatever the phone theme is: the app is always light.
-        enableEdgeToEdge(SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT), SystemBarStyle.light(Color.TRANSPARENT, Color.argb(120, 0, 0, 0)))
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.argb(120, 0, 0, 0)),
+        )
         setContent {
             EuroTheme { EuroApp() }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EuroApp(model: AppViewModel = viewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result -> result.contents?.let(model::loginByQr) }
-    if (!state.loggedIn) LoginScreen(state, model::login, model::openDemo, model::authorizeConnectionSettings, model::lockConnectionSettings,
-        onScanQr = { scanner.launch(loginScanOptions()) })
-    else key(state.account?.databaseName ?: "demo") { WorkspaceScreen(state, model) }
+    if (state.loggedIn) {
+        // Nothing entered on the screens of one account may be left for the next one.
+        key(state.account?.databaseName ?: "demo") { WorkspaceScreen(state, model) }
+    } else {
+        LoginScreen(
+            state,
+            onLogin = model::login,
+            onDemo = model::openDemo,
+            onAuthorizeSettings = model::authorizeConnectionSettings,
+            onLockSettings = model::lockConnectionSettings,
+            onScanQr = { scanner.launch(loginScanOptions()) },
+        )
+    }
     state.pendingQr?.let { qr -> QrServerDialog(qr, model::confirmQr, model::cancelQr) }
     state.message?.let { message ->
-        AlertDialog(onDismissRequest = model::dismissMessage, title = { Text("Евромашин") }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = model::dismissMessage) { Text("Понятно") } })
+        AlertDialog(
+            onDismissRequest = model::dismissMessage,
+            title = { Text("Евромашин") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = model::dismissMessage) { Text("Понятно") } },
+        )
     }
 }

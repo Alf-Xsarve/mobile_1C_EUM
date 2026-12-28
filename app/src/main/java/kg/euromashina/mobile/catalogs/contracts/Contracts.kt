@@ -1,6 +1,5 @@
 package kg.euromashina.mobile.catalogs.contracts
 
-import androidx.compose.foundation.lazy.items
 import kg.euromashina.mobile.catalogs.CatalogItem
 import kg.euromashina.mobile.catalogs.catalog
 import kg.euromashina.mobile.common.exchange.ODataClient

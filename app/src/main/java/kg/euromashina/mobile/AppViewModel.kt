@@ -22,11 +22,13 @@ import kotlinx.coroutines.flow.update
 /** Entry point of the screens. The work itself is in the folder of each object. */
 class AppViewModel @JvmOverloads constructor(
     application: Application,
-    clientFactory: (ConnectionSettings, String) -> ODataClient = { settings, password -> ODataClient(settings, password, BuildConfig.DEBUG) },
+    clientFactory: (ConnectionSettings, String) -> ODataClient = { settings, password ->
+        ODataClient(settings, password, BuildConfig.DEBUG)
+    },
 ) : AndroidViewModel(application) {
     private val preferences = application.getSharedPreferences("connection", 0)
-    private val session = AppSession(application, viewModelScope,
-        AppState(settings = ConnectionSettings(savedUrl(preferences), preferences.getString("username", "").orEmpty())))
+    private val savedSettings = ConnectionSettings(savedUrl(preferences), preferences.getString("username", "").orEmpty())
+    private val session = AppSession(application, viewModelScope, AppState(settings = savedSettings))
     private val catalogSync = CatalogSync(session)
     private val catalogCards = CatalogCards(session)
     private val contractLoader = ContractLoader(session)
@@ -36,7 +38,9 @@ class AppViewModel @JvmOverloads constructor(
 
     val state = session.mutable.asStateFlow()
 
-    fun dismissMessage() { session.mutable.update { it.copy(message = null) } }
+    fun dismissMessage() {
+        session.mutable.update { it.copy(message = null) }
+    }
 
     fun login(url: String, username: String, password: String) = signIn.login(url, username, password)
     fun loginByQr(text: String) = signIn.loginByQr(text)
@@ -46,7 +50,9 @@ class AppViewModel @JvmOverloads constructor(
     fun authorizeConnectionSettings(username: String, password: String) = signIn.authorizeConnectionSettings(username, password)
     fun lockConnectionSettings() = signIn.lockConnectionSettings()
     fun checkConnection() = signIn.checkConnection()
-    fun logout() { if (!session.mutable.value.busy) session.end() }
+    fun logout() {
+        if (!session.mutable.value.busy) session.end()
+    }
 
     fun syncCatalogs() = catalogSync.syncNow()
     fun openCatalogDetail(kind: CatalogKind, item: CatalogItem) = catalogCards.open(kind, item)

@@ -12,163 +12,253 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import java.math.BigDecimal
 import kg.euromashina.mobile.AppState
 import kg.euromashina.mobile.R
 import kg.euromashina.mobile.catalogs.CatalogItem
 import kg.euromashina.mobile.catalogs.CatalogKind
 import kg.euromashina.mobile.catalogs.CatalogPickerDialog
+import kg.euromashina.mobile.catalogs.InspectItem
 import kg.euromashina.mobile.catalogs.bankaccounts.BankAccountField
 import kg.euromashina.mobile.catalogs.contracts.ContractPickerDialog
 import kg.euromashina.mobile.catalogs.contracts.ContractState
 import kg.euromashina.mobile.catalogs.nomenclature.invoiceCatalog
 import kg.euromashina.mobile.catalogs.warehouses.WarehouseField
-import kg.euromashina.mobile.common.displayMoney
-import kg.euromashina.mobile.common.parseDecimal
 import kg.euromashina.mobile.common.theme.*
-import kg.euromashina.mobile.documents.invoice.InvoiceAccounting
+
+/** The list the user is choosing from over the form. */
+private enum class OpenPicker { CUSTOMER, CONTRACT, PART, SERVICE }
 
 @Composable
-fun WorkOrderEditor(state: AppState, existing: WorkOrder?, onLoadContracts: (CatalogItem) -> Unit,
-    onInspect: (CatalogKind,CatalogItem,((CatalogItem)->Unit)?) -> Unit,
-    onCancel: () -> Unit, onSave: (WorkOrder) -> Unit) {
-    var draft by rememberSaveable { mutableStateOf(WorkOrderJson.encode(existing ?: WorkOrder(customer = CatalogItem("",""),lines = emptyList()))) }
-    val initial = remember { WorkOrderJson.decode(draft) }
-    var customer by remember { mutableStateOf(initial.customer.takeIf { it.id.isNotBlank() }) }
-    var contract by remember { mutableStateOf(initial.contract) }
-    var accounting by remember { mutableStateOf(initial.accounting) }
-    var vehicle by remember { mutableStateOf(initial.vehiclePlate) }
-    var repair by remember { mutableStateOf(initial.repairDescription) }
-    var date by remember { mutableStateOf(initial.date.take(10)) }
-    var comment by remember { mutableStateOf(initial.comment) }
-    var lines by remember { mutableStateOf(initial.lines) }
-    var services by remember { mutableStateOf(initial.services) }
-    var customerPicker by remember { mutableStateOf(false) }
-    var contractPicker by remember { mutableStateOf(false) }
-    var productPicker by remember { mutableStateOf(false) }
-    var serviceSection by rememberSaveable { mutableStateOf(false) }
-    var product by remember { mutableStateOf<CatalogItem?>(null) }
-    var editIndex by remember { mutableStateOf<Int?>(null) }
-    var manualPrice by rememberSaveable { mutableStateOf("") }
-    var quantity by rememberSaveable { mutableStateOf("1") }
-    var error by remember { mutableStateOf<String?>(null) }
-    fun snapshot() = initial.copy(customer = customer ?: CatalogItem("",""),contract = contract,accounting = accounting,
-        vehiclePlate = vehicle.trim(),repairDescription = repair.trim(),date = "${date}T00:00:00",comment = comment,
-        lines = lines, services = services, status = WorkOrderStatus.DRAFT, exchangePayload = "")
-    LaunchedEffect(customer?.id,state.invoiceFields.contract) { if(state.invoiceFields.contract) customer?.let(onLoadContracts) }
-    LaunchedEffect(customer,contract,accounting,vehicle,repair,date,comment,lines,services) { draft = WorkOrderJson.encode(snapshot()) }
-    val editingItem = product
-    if (editingItem != null) {
-        BackHandler { product = null }
-        val q = parseDecimal(quantity)
-        val enteredPrice = parseDecimal(manualPrice)
-        val quantityReady = q != null && q > BigDecimal.ZERO && q.scale() <= 3
-        val priceReady = enteredPrice != null && enteredPrice >= BigDecimal.ZERO && enteredPrice.scale() <= 2
-        Column(Modifier.fillMaxSize()) {
-            ScreenBar(if (serviceSection) "Услуга" else "Деталь для ремонта", { product = null }, closeLabel = "Назад к заказ-наряду", closeIcon = R.drawable.ic_back)
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Dimens.screen), verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-                Text(editingItem.name, style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(quantity, { quantity = it }, label = { Text("Количество") }, singleLine = true, isError = quantity.isNotBlank() && !quantityReady,
-                    supportingText = if (quantity.isNotBlank() && !quantityReady) ({ Text("Больше нуля, не более трёх знаков после запятой") }) else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().testTag("invoice-line-quantity"))
-                OutlinedTextField(manualPrice, { manualPrice = it }, label = { Text("Цена, сом") }, singleLine = true, isError = manualPrice.isNotBlank() && !priceReady,
-                    supportingText = if (manualPrice.isNotBlank() && !priceReady) ({ Text("Не меньше нуля, не более двух знаков после запятой") }) else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().testTag("invoice-line-price"))
-                if (q != null && enteredPrice != null && quantityReady && priceReady) Text("Сумма: ${(q * enteredPrice).displayMoney()}", style = MaterialTheme.typography.titleMedium)
-            }
-            BottomPanel {
-                MainButton(if (editIndex == null) "Добавить" else "Сохранить строку", onClick = {
-                    if (q != null && enteredPrice != null) {
-                        val index = editIndex
-                        // Старые черновики сохраняют описание работы и признак часов, новые строки их не содержат.
-                        val previous = index?.let { (if (serviceSection) services else lines).getOrNull(it) }
-                        val line = WorkOrderLine(editingItem, q, enteredPrice, previous?.workDescription.orEmpty(), previous?.hourly == true)
-                        fun List<WorkOrderLine>.put() = if (index == null) this + line else mapIndexed { i, old -> if (i == index) line else old }
-                        if (serviceSection) services = services.put() else lines = lines.put()
-                        product = null
-                    }
-                }, enabled = quantityReady && priceReady, modifier = Modifier.fillMaxWidth())
-            }
+fun WorkOrderEditor(
+    state: AppState,
+    existing: WorkOrder?,
+    onLoadContracts: (CatalogItem) -> Unit,
+    onInspect: InspectItem,
+    onCancel: () -> Unit,
+    onSave: (WorkOrder) -> Unit,
+) {
+    val draft = rememberSaveable(saver = WorkOrderDraft.Saver) { WorkOrderDraft.of(existing) }
+    val opened = rememberSaveable { WorkOrderJson.encode(draft.order()) }
+    var editedLine by remember { mutableStateOf<EditedLine?>(null) }
+    LaunchedEffect(draft.customer?.id, state.invoiceFields.contract) {
+        if (state.invoiceFields.contract) draft.customer?.let(onLoadContracts)
+    }
+    val line = editedLine
+    if (line != null) {
+        LineEditor(line, onBack = { editedLine = null }) { quantity, price ->
+            draft.putLine(line, quantity, price)
+            editedLine = null
         }
         return
     }
-    val order = snapshot()
-    val opened = rememberSaveable { WorkOrderJson.encode(order) }
+
+    var picker by remember { mutableStateOf<OpenPicker?>(null) }
     var leaving by remember { mutableStateOf(false) }
-    val leave = { if (WorkOrderJson.encode(snapshot()) == opened) onCancel() else leaving = true }
+    val leave = { if (WorkOrderJson.encode(draft.order()) == opened) onCancel() else leaving = true }
     BackHandler(enabled = !state.busy) { leave() }
-    if (leaving) AlertDialog(onDismissRequest = { leaving = false }, title = { Text("Выйти без сохранения?") },
-        text = { Text("Изменения в заказ-наряде пропадут.") },
-        confirmButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("editor-discard")) { Text("Выйти") } },
-        dismissButton = { TextButton(onClick = { leaving = false }) { Text("Остаться") } })
+    if (leaving) LeaveDialog(onLeave = onCancel, onStay = { leaving = false })
     Column(Modifier.fillMaxSize()) {
-        ScreenBar(if (existing == null) "Новый заказ-наряд" else "Изменение заказ-наряда", leave, closeLabel = "Отмена", closeTag = "editor-cancel", enabled = !state.busy)
+        ScreenBar(
+            if (existing == null) "Новый заказ-наряд" else "Изменение заказ-наряда",
+            leave,
+            closeLabel = "Отмена",
+            closeTag = "editor-cancel",
+            enabled = !state.busy,
+        )
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.screen, vertical = Dimens.small),
-            verticalArrangement = Arrangement.spacedBy(Dimens.gap)) {
-            OutlinedTextField(vehicle, { vehicle = it }, label = { Text("Госномер") }, singleLine = true, textStyle = MaterialTheme.typography.titleLarge,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.fillMaxWidth().testTag("invoice-vehicle"))
-            PickerField("Контрагент", customer?.name ?: "Выбрать контрагента", { customerPicker = true }, enabled = !state.busy, chosen = customer != null)
-            if (state.invoiceFields.contract) PickerField("Договор", contract?.name ?: "По умолчанию", { contractPicker = true },
-                Modifier.testTag("invoice-contract"), enabled = customer != null && !state.busy)
-            OutlinedTextField(repair, { repair = it }, label = { Text("Описание ремонта") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.fillMaxWidth().testTag("invoice-repair"))
-            DateField("Дата", date, { date = it }, Modifier.testTag("invoice-date"), enabled = !state.busy)
-            if (state.invoiceFields.warehouse) WarehouseField(accounting.warehouse, state.references) { accounting = accounting.copy(warehouse = it) }
-            if (state.invoiceFields.bank) {
-                val organization = contract?.takeIf { state.invoiceFields.contract }?.attribute("Организация_Key").orEmpty().ifBlank { state.invoiceFields.organization }
-                BankAccountField(accounting.bank, organization, state.references) { accounting = accounting.copy(bank = it) }
-            }
-            for ((section, rows) in listOf(false to lines, true to services)) {
-                SectionTitle(if (section) "Услуги" else "Детали для ремонта", Modifier.padding(top = Dimens.small))
-                rows.forEachIndexed { index, line ->
-                    Panel {
-                        LineRow(line, Modifier.padding(start = Dimens.gap, end = Dimens.gap, top = Dimens.gap))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = {
-                                serviceSection = section; editIndex = index; quantity = line.quantity.toPlainString().replace('.', ',')
-                                manualPrice = line.price.toPlainString().replace('.', ','); product = line.item
-                            }, enabled = !state.busy) { Text("Изменить") }
-                            TextButton(onClick = {
-                                if (section) services = services.filterIndexed { i, _ -> i != index } else lines = lines.filterIndexed { i, _ -> i != index }
-                            }, enabled = !state.busy, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Убрать") }
-                        }
-                    }
-                }
-                SecondButton(if (section) "Добавить услугу" else "Добавить деталь", { serviceSection = section; editIndex = null; productPicker = true },
-                    Modifier.fillMaxWidth(), !state.busy, R.drawable.ic_add)
-            }
-            OutlinedTextField(comment, { comment = it }, label = { Text("Комментарий") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.fillMaxWidth())
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.screen, vertical = Dimens.small),
+            verticalArrangement = Arrangement.spacedBy(Dimens.gap),
+        ) {
+            OrderFields(state, draft, onPick = { picker = it })
+            LinesSection(draft, service = false, enabled = !state.busy, onAdd = { picker = OpenPicker.PART }) { editedLine = it }
+            LinesSection(draft, service = true, enabled = !state.busy, onAdd = { picker = OpenPicker.SERVICE }) { editedLine = it }
+            OrderTextField("Комментарий", draft.comment, { draft.comment = it })
             Hint("Когда закончите работу, закройте заказ-наряд: в 1С будет создан счёт на оплату.")
         }
-        BottomPanel {
-            error?.let { ErrorNote(it) }
-            val save = { runCatching { java.time.LocalDate.parse(date); order.validate() }
-                .onSuccess { onSave(order) }.onFailure { error = it.message ?: "Проверьте данные" }; Unit }
-            // With a large font the sum and the button do not fit in one line.
-            if (LocalDensity.current.fontScale > 1.3f) {
-                OrderTotal(order.total)
-                MainButton("Сохранить", save, Modifier.fillMaxWidth(), !state.busy)
-            } else Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gap), verticalAlignment = Alignment.CenterVertically) {
-                OrderTotal(order.total, Modifier.weight(1f))
-                MainButton("Сохранить", save, Modifier.weight(1f), !state.busy)
+        SavePanel(draft.order().total, draft.error, enabled = !state.busy) { draft.checkedOrder()?.let(onSave) }
+    }
+    picker?.let { chosen ->
+        PickerDialog(chosen, state, draft, onLoadContracts, onInspect, onDismiss = { picker = null }) { editedLine = it }
+    }
+}
+
+@Composable
+private fun LeaveDialog(onLeave: () -> Unit, onStay: () -> Unit) = AlertDialog(
+    onDismissRequest = onStay,
+    title = { Text("Выйти без сохранения?") },
+    text = { Text("Изменения в заказ-наряде пропадут.") },
+    confirmButton = { TextButton(onLeave, Modifier.testTag("editor-discard")) { Text("Выйти") } },
+    dismissButton = { TextButton(onStay) { Text("Остаться") } },
+)
+
+/** The vehicle, the customer, the repair and those invoice fields that 1C lets the user choose. */
+@Composable
+private fun OrderFields(state: AppState, draft: WorkOrderDraft, onPick: (OpenPicker) -> Unit) {
+    val enabled = !state.busy
+    val permitted = state.invoiceFields
+    OrderTextField(
+        "Госномер",
+        draft.vehiclePlate,
+        { draft.vehiclePlate = it },
+        Modifier.testTag("invoice-vehicle"),
+        capitalization = KeyboardCapitalization.Characters,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.titleLarge,
+    )
+    PickerField(
+        "Контрагент",
+        draft.customer?.name ?: "Выбрать контрагента",
+        { onPick(OpenPicker.CUSTOMER) },
+        enabled = enabled,
+        chosen = draft.customer != null,
+    )
+    if (permitted.contract) PickerField(
+        "Договор",
+        draft.contract?.name ?: "По умолчанию",
+        { onPick(OpenPicker.CONTRACT) },
+        Modifier.testTag("invoice-contract"),
+        enabled = draft.customer != null && enabled,
+    )
+    OrderTextField("Описание ремонта", draft.repairDescription, { draft.repairDescription = it }, Modifier.testTag("invoice-repair"))
+    DateField("Дата", draft.date, { draft.date = it }, Modifier.testTag("invoice-date"), enabled = enabled)
+    if (permitted.warehouse) WarehouseField(draft.accounting.warehouse, state.references) {
+        draft.accounting = draft.accounting.copy(warehouse = it)
+    }
+    if (permitted.bank) {
+        val contract = draft.contract.takeIf { permitted.contract }
+        val organization = contract?.attribute("Организация_Key").orEmpty().ifBlank { permitted.organization }
+        BankAccountField(draft.accounting.bank, organization, state.references) {
+            draft.accounting = draft.accounting.copy(bank = it)
+        }
+    }
+}
+
+@Composable
+private fun OrderTextField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
+    singleLine: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+) = OutlinedTextField(
+    value,
+    onChange,
+    modifier.fillMaxWidth(),
+    textStyle = textStyle,
+    label = { Text(label) },
+    keyboardOptions = KeyboardOptions(capitalization = capitalization),
+    singleLine = singleLine,
+)
+
+@Composable
+private fun LinesSection(
+    draft: WorkOrderDraft,
+    service: Boolean,
+    enabled: Boolean,
+    onAdd: () -> Unit,
+    onEdit: (EditedLine) -> Unit,
+) {
+    SectionTitle(if (service) "Услуги" else "Детали для ремонта", Modifier.padding(top = Dimens.small))
+    draft.lines(service).forEachIndexed { index, line ->
+        Panel {
+            LineRow(line, Modifier.padding(start = Dimens.gap, end = Dimens.gap, top = Dimens.gap))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(
+                    onClick = { onEdit(EditedLine(line.item, service, index, line.quantity.toInput(), line.price.toInput())) },
+                    enabled = enabled,
+                ) { Text("Изменить") }
+                TextButton(
+                    onClick = { draft.removeLine(service, index) },
+                    enabled = enabled,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Убрать") }
             }
         }
     }
-    if(customerPicker) CatalogPickerDialog(CatalogKind.CUSTOMERS,state.customers,!state.busy,{customerPicker=false},onPick={
-        if(customer?.id!=it.id){contract=null;accounting=InvoiceAccounting()};customer=it;customerPicker=false
-    },onInspect=onInspect)
-    if(contractPicker) customer?.let { selected -> ContractPickerDialog(selected.name,state.contracts.takeIf{it.customerId==selected.id}?:ContractState(selected.id,loading=true),!state.busy,
-        onRefresh={onLoadContracts(selected)},onPick={item->
-            contract=item
-            accounting=accounting.copy(bank="")
-            contractPicker=false
-        },onDismiss={contractPicker=false}) }
-    if(productPicker) CatalogPickerDialog(CatalogKind.PRODUCTS,remember(state.products,serviceSection){invoiceCatalog(state.products,serviceSection)},!state.busy,{productPicker=false},onPick={
-        product=it;quantity="1";manualPrice="";productPicker=false
-    },onInspect=onInspect,title=if(serviceSection)"Выбор услуги" else "Выбор детали",
-        emptyText=if(serviceSection)"В загруженной папке нет услуг. Обновите справочники." else "В загруженной папке нет деталей. Обновите справочники.")
+    SecondButton(
+        if (service) "Добавить услугу" else "Добавить деталь",
+        onAdd,
+        Modifier.fillMaxWidth(),
+        enabled,
+        R.drawable.ic_add,
+    )
+}
+
+private fun BigDecimal.toInput(): String = toPlainString().replace('.', ',')
+
+@Composable
+private fun SavePanel(total: BigDecimal, error: String?, enabled: Boolean, onSave: () -> Unit) = BottomPanel {
+    error?.let { ErrorNote(it) }
+    // With a large font the sum and the button do not fit in one line.
+    if (LocalDensity.current.fontScale > 1.3f) {
+        OrderTotal(total)
+        MainButton("Сохранить", onSave, Modifier.fillMaxWidth(), enabled)
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gap), verticalAlignment = Alignment.CenterVertically) {
+            OrderTotal(total, Modifier.weight(1f))
+            MainButton("Сохранить", onSave, Modifier.weight(1f), enabled)
+        }
+    }
+}
+
+@Composable
+private fun PickerDialog(
+    picker: OpenPicker,
+    state: AppState,
+    draft: WorkOrderDraft,
+    onLoadContracts: (CatalogItem) -> Unit,
+    onInspect: InspectItem,
+    onDismiss: () -> Unit,
+    onAddLine: (EditedLine) -> Unit,
+) {
+    when (picker) {
+        OpenPicker.CUSTOMER -> CatalogPickerDialog(
+            CatalogKind.CUSTOMERS,
+            state.customers,
+            !state.busy,
+            onDismiss,
+            onPick = {
+                draft.chooseCustomer(it)
+                onDismiss()
+            },
+            onInspect = onInspect,
+        )
+        OpenPicker.CONTRACT -> draft.customer?.let { customer ->
+            ContractPickerDialog(
+                customer.name,
+                state.contracts.takeIf { it.customerId == customer.id } ?: ContractState(customer.id, loading = true),
+                !state.busy,
+                onRefresh = { onLoadContracts(customer) },
+                onPick = {
+                    draft.chooseContract(it)
+                    onDismiss()
+                },
+                onDismiss = onDismiss,
+            )
+        }
+        OpenPicker.PART, OpenPicker.SERVICE -> {
+            val service = picker == OpenPicker.SERVICE
+            CatalogPickerDialog(
+                CatalogKind.PRODUCTS,
+                remember(state.products, service) { invoiceCatalog(state.products, service) },
+                !state.busy,
+                onDismiss,
+                onPick = {
+                    onAddLine(EditedLine(it, service))
+                    onDismiss()
+                },
+                onInspect = onInspect,
+                title = if (service) "Выбор услуги" else "Выбор детали",
+                emptyText =
+                    if (service) "В загруженной папке нет услуг. Обновите справочники."
+                    else "В загруженной папке нет деталей. Обновите справочники.",
+            )
+        }
+    }
 }

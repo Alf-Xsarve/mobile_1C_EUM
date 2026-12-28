@@ -1,6 +1,7 @@
 package kg.euromashina.mobile.common.storage
 
 import android.content.Context
+import android.database.DatabaseUtils
 import androidx.test.core.app.ApplicationProvider
 import java.math.BigDecimal
 import kg.euromashina.mobile.catalogs.CatalogItem
@@ -14,7 +15,7 @@ import kg.euromashina.mobile.documents.workorder.WorkOrder
 import kg.euromashina.mobile.documents.workorder.WorkOrderJson
 import kg.euromashina.mobile.documents.workorder.WorkOrderLine
 import kg.euromashina.mobile.documents.workorder.WorkOrderStatus
-import kg.euromashina.mobile.informationregisters.prices.PriceQuote
+import kg.euromashina.mobile.informationregisters.prices.PRICES_ENTITY
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,20 +25,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LocalStoreMigrationTest {
-    @Test fun upgradeKeepsExistingCatalogAndInvoicesAndAddsPersistentFolders() {
+    private val order = WorkOrder(
+        customer = CatalogItem("c", "Покупатель"),
+        lines = listOf(WorkOrderLine(CatalogItem("p", "Товар"), BigDecimal.ONE, BigDecimal.TEN)),
+    )
+
+    @Test fun upgradeKeepsExistingCatalogAndOrdersAndAddsPersistentFolders() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration-test.db"
         context.deleteDatabase(name)
-        val invoice = WorkOrder(customer = CatalogItem("c", "Покупатель"), lines = listOf(WorkOrderLine(CatalogItem("p", "Товар"), BigDecimal.ONE, BigDecimal.TEN)))
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
             old.execSQL("CREATE TABLE invoices (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
-            old.execSQL("CREATE TABLE catalog (kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(kind,id))")
-            old.execSQL("INSERT INTO invoices(id,payload) VALUES(?,?)", arrayOf(invoice.id, WorkOrderJson.encode(invoice)))
+            old.execSQL(
+                "CREATE TABLE catalog (kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(kind,id))",
+            )
+            old.execSQL("INSERT INTO invoices(id,payload) VALUES(?,?)", arrayOf(order.id, WorkOrderJson.encode(order)))
             old.execSQL("INSERT INTO catalog VALUES('products','p','Товар','P001')")
             old.version = 1
         }
         LocalStore(context, name).use { store ->
-            assertEquals(invoice, store.workOrders().single())
+            assertEquals(order, store.workOrders().single())
             assertEquals(CatalogItem("p", "Товар", "P001"), store.catalog("products").single())
             store.replaceCatalogs(DemoCatalogs.products, DemoCatalogs.customers)
             store.saveDetails(CatalogKind.PRODUCTS.entity, "demo-product-1", """{"Артикул":"A-1"}""")
@@ -45,7 +52,7 @@ class LocalStoreMigrationTest {
             assertTrue(store.lastCatalogSync() > 0)
         }
         LocalStore(context, name).use { store ->
-            assertEquals(invoice, store.workOrders().single())
+            assertEquals(order, store.workOrders().single())
             assertTrue(store.catalog("products").any { it.isFolder })
             assertEquals("demo-filters", store.catalog("products").first { it.id == "demo-product-1" }.parentId)
             assertNotNull(store.details(CatalogKind.PRODUCTS.entity, "demo-product-1"))
@@ -57,9 +64,13 @@ class LocalStoreMigrationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val first = AccountIdentity.create(ConnectionSettings("https://example.com/base", "first")).databaseName
         val second = AccountIdentity.create(ConnectionSettings("https://example.com/base", "second")).databaseName
-        context.deleteDatabase(first); context.deleteDatabase(second)
+        context.deleteDatabase(first)
+        context.deleteDatabase(second)
         LocalStore(context, first).use { it.replaceCatalogs(DemoCatalogs.products, DemoCatalogs.customers) }
-        LocalStore(context, second).use { assertTrue(it.catalog("products").isEmpty()); assertTrue(it.workOrders().isEmpty()) }
+        LocalStore(context, second).use { store ->
+            assertTrue(store.catalog("products").isEmpty())
+            assertTrue(store.workOrders().isEmpty())
+        }
     }
 
     @Test fun contractsPersistPerOwnerAndEmptyRefreshClearsOnlyThatOwnersCache() {
@@ -80,11 +91,29 @@ class LocalStoreMigrationTest {
         }
     }
 
-    @Test fun interruptedSendBecomesReconciliationAndQuoteCacheSurvivesUpgrade() {
-        val context=ApplicationProvider.getApplicationContext<Context>();val name="sending-recovery.db";context.deleteDatabase(name)
-        val quote=PriceQuote("p","org","type","2026-12-01T00:00:00","kgs","kgs",BigDecimal.TEN,BigDecimal.TEN)
-        val invoice=WorkOrder(customer=CatalogItem("c","Покупатель"),lines=listOf(WorkOrderLine(CatalogItem("p","Товар"),BigDecimal.ONE,BigDecimal.TEN)),status=WorkOrderStatus.SENDING)
-        LocalStore(context,name).use{it.save(invoice);it.saveQuote(quote,"2026-12-10")}
-        LocalStore(context,name).use{it.recoverSending();assertEquals(WorkOrderStatus.UNCERTAIN,it.workOrders().single().status);assertEquals(quote,it.cachedPrice("p","org","type","2026-12-10","kgs"))}
+    @Test fun interruptedSendingBecomesReconciliation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "sending-recovery.db"
+        context.deleteDatabase(name)
+        LocalStore(context, name).use { it.save(order.copy(status = WorkOrderStatus.SENDING)) }
+        LocalStore(context, name).use { store ->
+            store.recoverSending()
+            assertEquals(WorkOrderStatus.UNCERTAIN, store.workOrders().single().status)
+        }
+    }
+
+    @Test fun loadingCatalogsRemovesPricesOfOlderVersions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "old-prices.db"
+        context.deleteDatabase(name)
+        LocalStore(context, name).use { store ->
+            store.writableDatabase.execSQL("INSERT INTO price_records VALUES('org','type','p','2026-12-01','{}')")
+            store.saveDetails(PRICES_ENTITY, "p|org", "{}")
+            store.saveDetails(CatalogKind.PRODUCTS.entity, "p", "{}")
+            store.replaceCatalogs(DemoCatalogs.products, DemoCatalogs.customers)
+            assertEquals(0, DatabaseUtils.queryNumEntries(store.readableDatabase, "price_records"))
+            assertNull(store.details(PRICES_ENTITY, "p|org"))
+            assertNotNull(store.details(CatalogKind.PRODUCTS.entity, "p"))
+        }
     }
 }

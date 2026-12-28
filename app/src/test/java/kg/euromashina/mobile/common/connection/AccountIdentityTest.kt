@@ -20,16 +20,23 @@ class AccountIdentityTest {
 
     @Test fun rejectsEmptyOrAmbiguousLogins() {
         for (username in listOf("", " ", "user:name", "user\nname")) {
-            assertThrows(IllegalArgumentException::class.java) { AccountIdentity.create(ConnectionSettings("https://example.com/base", username)) }
+            val settings = ConnectionSettings("https://example.com/base", username)
+            assertThrows(IllegalArgumentException::class.java) { AccountIdentity.create(settings) }
         }
     }
 
     @Test fun cleartextRequiresDebugFlagAndNeverAllowsCredentialsInUrl() {
         assertThrows(IllegalArgumentException::class.java) { ODataClient.normalizeUrl(AccountIdentity.DEVELOPMENT_URL) }
-        assertEquals("http://rdp.it-help.kg:85/EM/odata/standard.odata/", ODataClient.normalizeUrl(AccountIdentity.DEVELOPMENT_URL, true).toString())
+        assertEquals(
+            "http://rdp.it-help.kg:85/EM/odata/standard.odata/",
+            ODataClient.normalizeUrl(AccountIdentity.DEVELOPMENT_URL, true).toString(),
+        )
         for (url in listOf("http://user:secret@example.com/base", "http://example.com/base?password=x", "ftp://example.com/base")) {
             assertThrows(IllegalArgumentException::class.java) { ODataClient.normalizeUrl(url, true) }
         }
-        assertEquals("http://example.com/base/odata/standard.odata/", ODataClient.normalizeUrl("http://example.com:80/base", true).toString())
+        assertEquals(
+            "http://example.com/base/odata/standard.odata/",
+            ODataClient.normalizeUrl("http://example.com:80/base", true).toString(),
+        )
     }
 }

@@ -27,7 +27,7 @@ data class AppState(
     val syncProgress: String? = null,
     val catalogDetail: CatalogDetailState? = null,
     val contracts: ContractState = ContractState(),
-    val references: Map<String,List<CatalogItem>> = emptyMap(),
+    val references: Map<String, List<CatalogItem>> = emptyMap(),
     val catalogSyncing: Boolean = false,
     val syncError: String? = null,
     val pendingQr: QrLogin? = null,

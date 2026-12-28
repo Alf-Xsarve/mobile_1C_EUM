@@ -2,10 +2,9 @@ package kg.euromashina.mobile.common.storage
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import androidx.compose.foundation.lazy.items
-import java.math.RoundingMode
 import kg.euromashina.mobile.catalogs.CatalogItem
 import kg.euromashina.mobile.catalogs.CatalogKind
 import kg.euromashina.mobile.catalogs.EXCHANGE_CATALOGS
@@ -14,20 +13,29 @@ import kg.euromashina.mobile.documents.workorder.WorkOrder
 import kg.euromashina.mobile.documents.workorder.WorkOrderJson
 import kg.euromashina.mobile.documents.workorder.WorkOrderStatus
 import kg.euromashina.mobile.informationregisters.prices.PRICES_ENTITY
-import kg.euromashina.mobile.informationregisters.prices.PriceQuote
-import org.json.JSONObject
 
 data class CachedRecord(val rawJson: String, val updatedAt: Long)
 
 data class CachedLabel(val label: String, val updatedAt: Long)
 
+private const val MAX_SAVED_CARDS = 500
+private const val MAX_SAVED_LABELS = 2000
+
+private val CATALOG_COLUMNS = arrayOf("id", "name", "code", "parent_id", "is_folder", "attributes")
+
+/** Work orders and copies of the 1C catalogs of one user on the phone. */
 class LocalStore(context: Context, databaseName: String) : SQLiteOpenHelper(context, databaseName, null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE invoices (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
-        db.execSQL("CREATE TABLE catalog (kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT '', is_folder INTEGER NOT NULL DEFAULT 0, attributes TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(kind,id))")
+        db.execSQL(
+            "CREATE TABLE catalog (kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL, " +
+                "parent_id TEXT NOT NULL DEFAULT '', is_folder INTEGER NOT NULL DEFAULT 0, " +
+                "attributes TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(kind,id))",
+        )
         createCacheTables(db)
         createPriceTable(db)
     }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE catalog ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''")
@@ -38,141 +46,192 @@ class LocalStore(context: Context, databaseName: String) : SQLiteOpenHelper(cont
         if (oldVersion < 3) createPriceTable(db)
     }
 
+    /** Prices are entered by hand now. The table stays, so that the database matches the one of older versions. */
     private fun createPriceTable(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS price_records (organization TEXT, price_type TEXT, item TEXT, period TEXT, payload TEXT NOT NULL, PRIMARY KEY(organization,price_type,item,period))")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS price_records (organization TEXT, price_type TEXT, item TEXT, period TEXT, " +
+                "payload TEXT NOT NULL, PRIMARY KEY(organization,price_type,item,period))",
+        )
     }
 
     private fun createCacheTables(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS catalog_details (collection TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(collection,id))")
-        db.execSQL("CREATE TABLE IF NOT EXISTS reference_labels (collection TEXT NOT NULL, id TEXT NOT NULL, label TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(collection,id))")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS catalog_details (collection TEXT NOT NULL, id TEXT NOT NULL, " +
+                "payload TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(collection,id))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS reference_labels (collection TEXT NOT NULL, id TEXT NOT NULL, " +
+                "label TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(collection,id))",
+        )
         db.execSQL("CREATE TABLE IF NOT EXISTS cache_metadata (key TEXT PRIMARY KEY, value INTEGER NOT NULL)")
     }
 
-    fun workOrders(): List<WorkOrder> = readableDatabase.rawQuery("SELECT payload FROM invoices ORDER BY rowid DESC", null).use { cursor ->
-        buildList { while (cursor.moveToNext()) add(WorkOrderJson.decode(cursor.getString(0))) }
+    // Work orders. The table is called "invoices" since the first version.
+
+    fun workOrders(): List<WorkOrder> =
+        select("SELECT payload FROM invoices ORDER BY rowid DESC") { WorkOrderJson.decode(it.getString(0)) }
+
+    fun save(order: WorkOrder) {
+        val values = ContentValues().apply {
+            put("id", order.id)
+            put("payload", WorkOrderJson.encode(order))
+        }
+        val row = writableDatabase.insertWithOnConflict("invoices", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        check(row >= 0) { "Не удалось сохранить счёт на устройстве" }
     }
 
+    /** An invoice may have reached 1C before the app was closed, so its order must be checked, not sent again. */
     fun recoverSending() {
-        workOrders().filter { it.status == WorkOrderStatus.SENDING }.forEach { save(it.copy(status = WorkOrderStatus.UNCERTAIN,message = "Приложение закрылось во время отправки. Нужна сверка с 1С")) }
+        workOrders().filter { it.status == WorkOrderStatus.SENDING }.forEach { order ->
+            save(order.copy(
+                status = WorkOrderStatus.UNCERTAIN,
+                message = "Приложение закрылось во время отправки. Нужна сверка с 1С",
+            ))
+        }
     }
 
-    fun save(invoice: WorkOrder) {
-        val values = ContentValues().apply { put("id", invoice.id); put("payload", WorkOrderJson.encode(invoice)) }
-        check(writableDatabase.insertWithOnConflict("invoices", null, values, SQLiteDatabase.CONFLICT_REPLACE) >= 0) { "Не удалось сохранить счёт на устройстве" }
-    }
+    // Catalogs.
 
     fun catalog(kind: String): List<CatalogItem> = readableDatabase.query(
-        "catalog", arrayOf("id", "name", "code", "parent_id", "is_folder", "attributes"), "kind=?", arrayOf(kind), null, null, "is_folder DESC, name COLLATE NOCASE",
-    ).use { cursor -> buildList { while (cursor.moveToNext()) add(CatalogItem(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getInt(4) != 0, cursor.getString(5))) } }
-
-    /** Apply newly received permissions before showing or refreshing cached rows. */
-    fun restrictCatalogs(settings: MobileCatalogSettings) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            for ((kind, groups) in listOf("products" to settings.productGroups, "customers" to settings.customerGroups)) {
-                catalog(kind).filter { it.isFolder || it.group !in groups }.forEach {
-                    db.delete("catalog", "kind=? AND id=?", arrayOf(kind, it.id))
-                }
-            }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        "catalog", CATALOG_COLUMNS, "kind=?", arrayOf(kind), null, null, "is_folder DESC, name COLLATE NOCASE",
+    ).use { cursor ->
+        cursor.map {
+            CatalogItem(
+                id = it.getString(0),
+                name = it.getString(1),
+                code = it.getString(2),
+                parentId = it.getString(3),
+                isFolder = it.getInt(4) != 0,
+                attributesJson = it.getString(5),
+            )
+        }
     }
+
+    fun references(): Map<String, List<CatalogItem>> = EXCHANGE_CATALOGS.associateWith { catalog(referenceKind(it)) }
+
+    fun contracts(customerId: String): List<CatalogItem> = catalog(contractKind(customerId))
 
     fun catalogName(collection: String, id: String): String? {
-        val kind = when (collection) { CatalogKind.PRODUCTS.entity -> "products"; CatalogKind.CUSTOMERS.entity -> "customers"; else -> return null }
-        return readableDatabase.rawQuery("SELECT name FROM catalog WHERE kind=? AND id=?", arrayOf(kind, id)).use { if (it.moveToFirst()) it.getString(0) else null }
+        val kind = when (collection) {
+            CatalogKind.PRODUCTS.entity -> "products"
+            CatalogKind.CUSTOMERS.entity -> "customers"
+            else -> return null
+        }
+        return select("SELECT name FROM catalog WHERE kind=? AND id=?", kind, id) { it.getString(0) }.firstOrNull()
     }
 
-    fun lastCatalogSync(): Long = readableDatabase.rawQuery("SELECT value FROM cache_metadata WHERE key='catalog_sync'", null).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+    fun lastCatalogSync(): Long =
+        select("SELECT value FROM cache_metadata WHERE key='catalog_sync'") { it.getLong(0) }.firstOrNull() ?: 0L
 
-    fun details(collection: String, id: String): CachedRecord? = readableDatabase.rawQuery(
-        "SELECT payload,updated_at FROM catalog_details WHERE collection=? AND id=?", arrayOf(collection, id),
-    ).use { if (it.moveToFirst()) CachedRecord(it.getString(0), it.getLong(1)) else null }
+    /** Apply newly received permissions before showing or refreshing cached rows. */
+    fun restrictCatalogs(settings: MobileCatalogSettings) = change { db ->
+        for ((kind, groups) in listOf("products" to settings.productGroups, "customers" to settings.customerGroups)) {
+            catalog(kind).filter { it.isFolder || it.group !in groups }.forEach {
+                db.delete("catalog", "kind=? AND id=?", arrayOf(kind, it.id))
+            }
+        }
+    }
+
+    fun replaceCatalogs(
+        products: List<CatalogItem>,
+        customers: List<CatalogItem>,
+        references: Map<String, List<CatalogItem>> = emptyMap(),
+    ) = change { db ->
+        replaceItems(db, "products", products)
+        replaceItems(db, "customers", customers)
+        references.forEach { (entity, items) -> replaceItems(db, referenceKind(entity), items) }
+        deleteOldPrices(db)
+        db.execSQL(
+            "INSERT OR REPLACE INTO cache_metadata(key,value) VALUES('catalog_sync',?)",
+            arrayOf(System.currentTimeMillis()),
+        )
+    }
+
+    fun replaceContracts(customerId: String, contracts: List<CatalogItem>) {
+        require(contracts.all { !it.isFolder && it.attribute("Owner_Key").equals(customerId, ignoreCase = true) })
+        change { db -> replaceItems(db, contractKind(customerId), contracts) }
+    }
+
+    private fun referenceKind(entity: String) = "reference:$entity"
+
+    private fun contractKind(customerId: String) = "contracts:$customerId"
+
+    private fun replaceItems(db: SQLiteDatabase, kind: String, items: List<CatalogItem>) {
+        db.delete("catalog", "kind=?", arrayOf(kind))
+        items.forEach { item ->
+            val values = ContentValues().apply {
+                put("kind", kind)
+                put("id", item.id)
+                put("name", item.name)
+                put("code", item.code)
+                put("parent_id", item.parentId)
+                put("is_folder", if (item.isFolder) 1 else 0)
+                put("attributes", item.attributesJson)
+            }
+            db.insertOrThrow("catalog", null, values)
+        }
+    }
+
+    /** Versions before 0.9 kept a copy of the 1C prices, which nobody reads now. */
+    private fun deleteOldPrices(db: SQLiteDatabase) {
+        db.delete("price_records", null, null)
+        db.delete("catalog_details", "collection=?", arrayOf(PRICES_ENTITY))
+    }
+
+    // Item cards and names of linked objects.
+
+    fun details(collection: String, id: String): CachedRecord? =
+        select("SELECT payload,updated_at FROM catalog_details WHERE collection=? AND id=?", collection, id) {
+            CachedRecord(it.getString(0), it.getLong(1))
+        }.firstOrNull()
 
     fun saveDetails(collection: String, id: String, payload: String) {
-        val values = ContentValues().apply { put("collection", collection); put("id", id); put("payload", payload); put("updated_at", System.currentTimeMillis()) }
+        val values = ContentValues().apply {
+            put("collection", collection)
+            put("id", id)
+            put("payload", payload)
+            put("updated_at", System.currentTimeMillis())
+        }
         writableDatabase.insertWithOnConflict("catalog_details", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        writableDatabase.execSQL("DELETE FROM catalog_details WHERE rowid NOT IN (SELECT rowid FROM catalog_details ORDER BY updated_at DESC LIMIT 500)")
+        keepLatest(writableDatabase, "catalog_details", MAX_SAVED_CARDS)
     }
 
-    fun label(collection: String, id: String): CachedLabel? = readableDatabase.rawQuery(
-        "SELECT label,updated_at FROM reference_labels WHERE collection=? AND id=?", arrayOf(collection, id),
-    ).use { if (it.moveToFirst()) CachedLabel(it.getString(0), it.getLong(1)) else null }
+    fun label(collection: String, id: String): CachedLabel? =
+        select("SELECT label,updated_at FROM reference_labels WHERE collection=? AND id=?", collection, id) {
+            CachedLabel(it.getString(0), it.getLong(1))
+        }.firstOrNull()
 
-    fun saveLabels(collection: String, labels: Map<String, String>) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            labels.forEach { (id, label) ->
-                val values = ContentValues().apply { put("collection", collection); put("id", id); put("label", label); put("updated_at", System.currentTimeMillis()) }
-                db.insertWithOnConflict("reference_labels", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    fun saveLabels(collection: String, labels: Map<String, String>) = change { db ->
+        labels.forEach { (id, label) ->
+            val values = ContentValues().apply {
+                put("collection", collection)
+                put("id", id)
+                put("label", label)
+                put("updated_at", System.currentTimeMillis())
             }
-            db.execSQL("DELETE FROM reference_labels WHERE rowid NOT IN (SELECT rowid FROM reference_labels ORDER BY updated_at DESC LIMIT 2000)")
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
-    }
-
-    fun contracts(customerId: String): List<CatalogItem> = catalog("contracts:$customerId")
-
-    fun replaceContracts(customerId: String, rows: List<CatalogItem>) {
-        require(rows.all { !it.isFolder && it.attribute("Owner_Key").equals(customerId, ignoreCase = true) })
-        val kind = "contracts:$customerId"
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.delete("catalog", "kind=?", arrayOf(kind))
-            rows.forEach { item ->
-                val values = ContentValues().apply {
-                    put("kind", kind); put("id", item.id); put("name", item.name); put("code", item.code)
-                    put("parent_id", item.parentId); put("is_folder", 0); put("attributes", item.attributesJson)
-                }
-                db.insertOrThrow("catalog", null, values)
-            }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
-    }
-
-    fun priceCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM price_records",null).use { it.moveToFirst(); it.getInt(0) }
-    fun references(): Map<String,List<CatalogItem>> = EXCHANGE_CATALOGS.associateWith { catalog("reference:$it") }
-    fun cachedPrice(item: String, organization: String, priceType: String, date: String, currency: String): PriceQuote? {
-        val day = date.take(10)
-        val row = readableDatabase.rawQuery("SELECT payload FROM price_records WHERE item=? AND organization=? AND price_type=? AND period<=? ORDER BY period DESC LIMIT 1", arrayOf(item,organization,priceType,"${day}T23:59:59")).use {
-            if (it.moveToFirst()) org.json.JSONObject(it.getString(0)) else null
+            db.insertWithOnConflict("reference_labels", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
-        if (row != null && row.getString("Валюта_Key").equals(currency,true)) {
-            val price = row.get("Цена").toString().toBigDecimal()
-            return PriceQuote(item,organization,priceType,row.getString("Period"),currency,currency,price,price.setScale(2,java.math.RoundingMode.HALF_UP),asOfDate=day)
-        }
-        return details(PRICES_ENTITY,priceKey(item,organization,priceType,date,currency))?.let { PriceQuote.fromJson(org.json.JSONObject(it.rawJson)) }
+        keepLatest(db, "reference_labels", MAX_SAVED_LABELS)
     }
-    fun saveQuote(quote: PriceQuote, date: String) = saveDetails(PRICES_ENTITY,priceKey(quote.item,quote.organization,quote.priceType,date,quote.documentCurrency),quote.json().toString())
-    private fun priceKey(item: String, organization: String, type: String, date: String, currency: String) = "$item|$organization|$type|${date.take(10)}|$currency"
 
-    fun replaceCatalogs(products: List<CatalogItem>, customers: List<CatalogItem>, references: Map<String,List<CatalogItem>> = emptyMap(), prices: List<org.json.JSONObject>? = null) {
+    private fun keepLatest(db: SQLiteDatabase, table: String, count: Int) {
+        db.execSQL("DELETE FROM $table WHERE rowid NOT IN (SELECT rowid FROM $table ORDER BY updated_at DESC LIMIT $count)")
+    }
+
+    private fun <T> select(sql: String, vararg arguments: String, read: (Cursor) -> T): List<T> =
+        readableDatabase.rawQuery(sql, arguments).use { it.map(read) }
+
+    private fun <T> Cursor.map(read: (Cursor) -> T): List<T> = buildList { while (moveToNext()) add(read(this@map)) }
+
+    /** All changes are saved together or not at all. */
+    private fun change(action: (SQLiteDatabase) -> Unit) {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for ((kind, items) in (listOf("products" to products, "customers" to customers) + references.map { "reference:${it.key}" to it.value })) {
-                db.delete("catalog", "kind=?", arrayOf(kind))
-                items.forEach { item ->
-                    val values = ContentValues().apply {
-                        put("kind", kind); put("id", item.id); put("name", item.name); put("code", item.code)
-                        put("parent_id", item.parentId); put("is_folder", if (item.isFolder) 1 else 0); put("attributes", item.attributesJson)
-                    }
-                    db.insertOrThrow("catalog", null, values)
-                }
-            }
-            if (prices != null) {
-                db.delete("price_records",null,null)
-                db.delete("catalog_details","collection=?",arrayOf(PRICES_ENTITY))
-                prices.forEach { row ->
-                    val values = ContentValues().apply { put("organization",row.getString("Организация_Key")); put("price_type",row.getString("ТипЦен_Key")); put("item",row.getString("Номенклатура_Key")); put("period",row.getString("Period")); put("payload",row.toString()) }
-                    db.insertOrThrow("price_records",null,values)
-                }
-            }
-            db.execSQL("INSERT OR REPLACE INTO cache_metadata(key,value) VALUES('catalog_sync',?)", arrayOf(System.currentTimeMillis()))
+            action(db)
             db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        } finally {
+            db.endTransaction()
+        }
     }
 }

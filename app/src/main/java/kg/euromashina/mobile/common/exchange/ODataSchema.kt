@@ -1,7 +1,7 @@
 package kg.euromashina.mobile.common.exchange
 
-import androidx.compose.ui.semantics.Role
 import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Document
 import org.w3c.dom.Element
 
 data class ODataType(val properties: Map<String, String>, val references: Map<String, String>, val base: String = "")
@@ -30,60 +30,95 @@ data class ODataSchema(
         return result
     }
 
-    fun propertyType(type: String, field: String): String = hierarchy(type).firstNotNullOfOrNull { it.properties[field] }.orEmpty()
+    fun propertyType(type: String, field: String): String =
+        hierarchy(type).firstNotNullOfOrNull { it.properties[field] }.orEmpty()
+
     fun collectionFor(type: String): String? = sets.entries.firstOrNull { it.value == canonical(type) }?.key
+
     fun referenceType(type: String, field: String): String? {
         val name = field.removeSuffix("_Key")
         hierarchy(type).firstNotNullOfOrNull { it.references[name] }?.let { return it }
-        if (type.endsWith("_RowType")) return hierarchy(type.removeSuffix("_RowType")).firstNotNullOfOrNull { it.references[name] }
-        return null
+        // 1C describes the references of a table part row in the entity type, not in its RowType twin.
+        if (!type.endsWith("_RowType")) return null
+        return hierarchy(type.removeSuffix("_RowType")).firstNotNullOfOrNull { it.references[name] }
     }
 
     companion object {
         fun parse(xml: String): ODataSchema {
             require(!xml.contains("<!DOCTYPE", true) && !xml.contains("<!ENTITY", true)) { "Небезопасное описание метаданных" }
-            val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true; isExpandEntityReferences = false }
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                isExpandEntityReferences = false
+            }
             val document = factory.newDocumentBuilder().parse(xml.byteInputStream())
-            fun Element.elements(): List<Element> = (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }
-            val nodes = document.getElementsByTagNameNS("*", "Schema")
-            val schemas = (0 until nodes.length).map { nodes.item(it) as Element }
-            val aliases = buildMap {
-                schemas.forEach { schema ->
-                    val ns = schema.getAttribute("Namespace")
-                    put(ns, ns)
-                    if (schema.hasAttribute("Alias")) put(schema.getAttribute("Alias"), ns)
-                }
-            }
-            val normalizer = ODataSchema(emptyMap(), aliases = aliases)
-            val associations = mutableMapOf<String, Map<String, String>>()
-            schemas.forEach { schema ->
-                schema.elements().filter { it.localName == "Association" }.forEach { association ->
-                    associations["${schema.getAttribute("Namespace")}.${association.getAttribute("Name")}"] = association.elements()
-                        .filter { it.localName == "End" }.associate { it.getAttribute("Role") to normalizer.canonical(it.getAttribute("Type")) }
-                }
-            }
-            val types = mutableMapOf<String, ODataType>()
-            schemas.forEach { schema ->
-                schema.elements().filter { it.localName in setOf("EntityType", "ComplexType") }.forEach { type ->
-                    val properties = type.elements().filter { it.localName == "Property" }.associate {
-                        it.getAttribute("Name") to normalizer.canonical(it.getAttribute("Type"))
-                    }
-                    val references = type.elements().filter { it.localName == "NavigationProperty" }.mapNotNull { nav ->
-                        val target = if (nav.hasAttribute("Type")) normalizer.canonical(nav.getAttribute("Type")) else
-                            associations[normalizer.canonical(nav.getAttribute("Relationship"))]?.get(nav.getAttribute("ToRole"))
-                        target?.let { nav.getAttribute("Name") to it }
-                    }.toMap()
-                    types["${schema.getAttribute("Namespace")}.${type.getAttribute("Name")}"] = ODataType(properties, references,
-                        normalizer.canonical(type.getAttribute("BaseType")))
-                }
-            }
-            val entitySets = document.getElementsByTagNameNS("*", "EntitySet")
-            val sets = (0 until entitySets.length).map { entitySets.item(it) as Element }.filter {
-                Regex("^[\\p{L}_][\\p{L}\\p{N}_]*$").matches(it.getAttribute("Name"))
-            }.associate { it.getAttribute("Name") to normalizer.canonical(it.getAttribute("EntityType")) }
+            val schemas = document.all("Schema")
+            val names = ODataSchema(emptyMap(), aliases = readAliases(schemas))
+            val types = readTypes(schemas, names, readAssociations(schemas, names))
+            val sets = readEntitySets(document, names)
             require(sets.isNotEmpty()) { "В ответе нет объектов OData. Проверьте адрес и публикацию" }
-            val schema = ODataSchema(emptyMap(), sets, types, aliases)
-            return schema.copy(fields = sets.mapValues { (_, type) -> schema.hierarchy(type).flatMap { it.properties.keys }.toSet() })
+            val schema = ODataSchema(emptyMap(), sets, types, names.aliases)
+            return schema.copy(fields = sets.mapValues { (_, type) ->
+                schema.hierarchy(type).flatMap { it.properties.keys }.toSet()
+            })
         }
     }
 }
+
+private val SET_NAME = Regex("^[\\p{L}_][\\p{L}\\p{N}_]*$")
+
+private fun Document.all(tag: String): List<Element> {
+    val nodes = getElementsByTagNameNS("*", tag)
+    return (0 until nodes.length).map { nodes.item(it) as Element }
+}
+
+private fun Element.children(vararg tags: String): List<Element> =
+    (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }.filter { it.localName in tags }
+
+private fun readAliases(schemas: List<Element>): Map<String, String> = buildMap {
+    schemas.forEach { schema ->
+        val namespace = schema.getAttribute("Namespace")
+        put(namespace, namespace)
+        if (schema.hasAttribute("Alias")) put(schema.getAttribute("Alias"), namespace)
+    }
+}
+
+/** For every association: the types at its ends by their role. */
+private fun readAssociations(schemas: List<Element>, names: ODataSchema): Map<String, Map<String, String>> = buildMap {
+    schemas.forEach { schema ->
+        schema.children("Association").forEach { association ->
+            val ends = association.children("End")
+                .associate { it.getAttribute("Role") to names.canonical(it.getAttribute("Type")) }
+            put("${schema.getAttribute("Namespace")}.${association.getAttribute("Name")}", ends)
+        }
+    }
+}
+
+private fun readTypes(
+    schemas: List<Element>,
+    names: ODataSchema,
+    associations: Map<String, Map<String, String>>,
+): Map<String, ODataType> {
+    fun target(reference: Element): String? =
+        if (reference.hasAttribute("Type")) names.canonical(reference.getAttribute("Type"))
+        else associations[names.canonical(reference.getAttribute("Relationship"))]?.get(reference.getAttribute("ToRole"))
+
+    return buildMap {
+        schemas.forEach { schema ->
+            schema.children("EntityType", "ComplexType").forEach { type ->
+                val properties = type.children("Property")
+                    .associate { it.getAttribute("Name") to names.canonical(it.getAttribute("Type")) }
+                val references = type.children("NavigationProperty")
+                    .mapNotNull { reference -> target(reference)?.let { reference.getAttribute("Name") to it } }
+                    .toMap()
+                put(
+                    "${schema.getAttribute("Namespace")}.${type.getAttribute("Name")}",
+                    ODataType(properties, references, names.canonical(type.getAttribute("BaseType"))),
+                )
+            }
+        }
+    }
+}
+
+private fun readEntitySets(document: Document, names: ODataSchema): Map<String, String> = document.all("EntitySet")
+    .filter { SET_NAME.matches(it.getAttribute("Name")) }
+    .associate { it.getAttribute("Name") to names.canonical(it.getAttribute("EntityType")) }

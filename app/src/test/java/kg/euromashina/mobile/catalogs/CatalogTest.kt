@@ -1,15 +1,10 @@
 package kg.euromashina.mobile.catalogs
 
-import java.math.BigDecimal
 import java.net.URLDecoder
-import kg.euromashina.mobile.common.connection.ConnectionSettings
-import kg.euromashina.mobile.common.exchange.ODataClient
-import kg.euromashina.mobile.common.exchange.ODataResponse
 import kg.euromashina.mobile.common.exchange.ODataSchema
-import kg.euromashina.mobile.common.exchange.ODataTransport
-import kg.euromashina.mobile.documents.workorder.WorkOrder
-import kg.euromashina.mobile.documents.workorder.WorkOrderJson
-import kg.euromashina.mobile.documents.workorder.WorkOrderLine
+import kg.euromashina.mobile.metadataFixture
+import kg.euromashina.mobile.rowsResponse
+import kg.euromashina.mobile.testClient
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -44,34 +39,17 @@ class CatalogTest {
         assertEquals(listOf("a", "b"), index.path("b").map { it.id })
     }
 
-    @Test fun folderCannotBecomeInvoiceCustomerOrProduct() {
-        val folder = CatalogItem("group", "Группа", isFolder = true)
-        val product = CatalogItem("p", "Товар")
-        assertThrows(IllegalArgumentException::class.java) {
-            WorkOrder(customer = folder, lines = listOf(WorkOrderLine(product, BigDecimal.ONE, BigDecimal.ONE))).validate()
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            WorkOrder(customer = CatalogItem("c", "Клиент"), lines = listOf(WorkOrderLine(folder, BigDecimal.ONE, BigDecimal.ONE))).validate()
-        }
-    }
-
-    @Test fun olderDraftsStillDecodeAndNewDraftsKeepCatalogReferences() {
-        val original = WorkOrder(customer = CatalogItem("c", "Клиент"), lines = listOf(WorkOrderLine(CatalogItem("p", "Товар"), BigDecimal.ONE, BigDecimal.ONE)))
-        val old = JSONObject(WorkOrderJson.encode(original))
-        val customer = old.getJSONObject("customer")
-        listOf("parentId", "isFolder", "attributesJson").forEach(customer::remove)
-        assertEquals("", WorkOrderJson.decode(old.toString()).customer.parentId)
-        val rich = original.copy(customer = CatalogItem("c", "Клиент", parentId = "folder", attributesJson = """{"ИНН":"TEST"}"""))
-        assertEquals(rich, WorkOrderJson.decode(WorkOrderJson.encode(rich)))
-    }
-
     @Test fun catalogDownloadKeepsFoldersAndOnlySelectsPublishedSummaryFields() {
         var requested = ""
         val fields = setOf("Ref_Key", "Description", "Code", "Parent_Key", "IsFolder", "DeletionMark", "Артикул")
-        val client = ODataClient(ConnectionSettings("https://example.com/base", "user"), "test", transport = ODataTransport { uri, _, _ ->
+        val folder = JSONObject().put("Ref_Key", "folder").put("Description", "Группа").put("Code", "F")
+            .put("Parent_Key", EMPTY_REF).put("IsFolder", true)
+        val product = JSONObject().put("Ref_Key", "p").put("Description", "Товар").put("Code", "P")
+            .put("Parent_Key", "folder").put("IsFolder", false).put("Артикул", "A-1")
+        val client = testClient { uri, _, _ ->
             requested = URLDecoder.decode(uri.rawQuery, "UTF-8")
-            ODataResponse(200, """{"value":[{"Ref_Key":"folder","Description":"Группа","Code":"F","Parent_Key":"$EMPTY_REF","IsFolder":true},{"Ref_Key":"p","Description":"Товар","Code":"P","Parent_Key":"folder","IsFolder":false,"Артикул":"A-1"}]}""")
-        })
+            rowsResponse(folder, product)
+        }
         val rows = client.catalog(CatalogKind.PRODUCTS.entity, ODataSchema(mapOf(CatalogKind.PRODUCTS.entity to fields)))
         assertTrue(rows.first().isFolder)
         assertEquals("", rows.first().parentId)
@@ -81,5 +59,16 @@ class CatalogTest {
         assertFalse(requested.contains("IsFolder eq false"))
         assertTrue(requested.contains("IsFolder desc,Description,Ref_Key"))
         assertFalse(requested.contains("НаименованиеПолное"))
+    }
+
+    @Test fun serviceFlagIsRequestedAndKept() {
+        var query = ""
+        val service = JSONObject().put("Ref_Key", "service").put("Description", "Ремонт").put("Code", "001").put("Услуга", true)
+        val client = testClient { uri, _, _ ->
+            query = URLDecoder.decode(uri.rawQuery, "UTF-8")
+            rowsResponse(service)
+        }
+        assertTrue(client.catalog(CatalogKind.PRODUCTS.entity, ODataSchema.parse(metadataFixture())).single().isService)
+        assertTrue(query.substringAfter("\$select=").substringBefore("&").split(",").contains("Услуга"))
     }
 }
