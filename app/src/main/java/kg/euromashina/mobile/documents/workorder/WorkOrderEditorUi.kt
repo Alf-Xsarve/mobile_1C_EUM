@@ -118,7 +118,7 @@ private fun OrderFields(state: AppState, draft: WorkOrderDraft, onPick: (OpenPic
     )
     if (permitted.contract) PickerField(
         "Договор",
-        draft.contract?.name ?: "По умолчанию",
+        draft.contract?.name ?: "Основной",
         { onPick(OpenPicker.CONTRACT) },
         Modifier.testTag("invoice-contract"),
         enabled = draft.customer != null && enabled,
@@ -130,7 +130,7 @@ private fun OrderFields(state: AppState, draft: WorkOrderDraft, onPick: (OpenPic
     }
     if (permitted.bank) {
         val contract = draft.contract.takeIf { permitted.contract }
-        val organization = contract?.attribute("Организация_Key").orEmpty().ifBlank { permitted.organization }
+        val organization = contract?.attribute("Организация_Key").orEmpty()
         BankAccountField(draft.accounting.bank, organization, state.references) {
             draft.accounting = draft.accounting.copy(bank = it)
         }

@@ -358,91 +358,49 @@
 							</Title>
 							<ExtendedTooltip name="ПеречитатьРеквизитыСчетаРасширеннаяПодсказка" id="106"/>
 						</Button>
-						<UsualGroup name="ГруппаВыбираетСам" id="116">
+						<InputField name="ВыбиратьДоговор" id="107">
+							<DataPath>ВыбиратьДоговор</DataPath>
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Выбирает сам в приложении</v8:content>
+									<v8:content>Договор контрагента</v8:content>
 								</v8:item>
 							</Title>
-							<Group>Vertical</Group>
-							<ExtendedTooltip name="ГруппаВыбираетСамРасширеннаяПодсказка" id="117"/>
-							<ChildItems>
-								<CheckBoxField name="ВыбиратьДоговор" id="107">
-									<DataPath>ВыбиратьДоговор</DataPath>
-									<Title>
-										<v8:item>
-											<v8:lang>ru</v8:lang>
-											<v8:content>Договор контрагента</v8:content>
-										</v8:item>
-									</Title>
-									<TitleLocation>Right</TitleLocation>
-									<CheckBoxType>Auto</CheckBoxType>
-									<ContextMenu name="ВыбиратьДоговорКонтекстноеМеню" id="108"/>
-									<ExtendedTooltip name="ВыбиратьДоговорРасширеннаяПодсказка" id="109"/>
-									<Events>
-										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
-									</Events>
-								</CheckBoxField>
-								<CheckBoxField name="ВыбиратьСклад" id="110">
-									<DataPath>ВыбиратьСклад</DataPath>
-									<Title>
-										<v8:item>
-											<v8:lang>ru</v8:lang>
-											<v8:content>Склад</v8:content>
-										</v8:item>
-									</Title>
-									<TitleLocation>Right</TitleLocation>
-									<CheckBoxType>Auto</CheckBoxType>
-									<ContextMenu name="ВыбиратьСкладКонтекстноеМеню" id="111"/>
-									<ExtendedTooltip name="ВыбиратьСкладРасширеннаяПодсказка" id="112"/>
-									<Events>
-										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
-									</Events>
-								</CheckBoxField>
-							</ChildItems>
-						</UsualGroup>
-						<UsualGroup name="ГруппаПоУмолчанию" id="127">
+							<ContextMenu name="ВыбиратьДоговорКонтекстноеМеню" id="108"/>
+							<ExtendedTooltip name="ВыбиратьДоговорРасширеннаяПодсказка" id="109"/>
+							<Events>
+								<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
+							</Events>
+						</InputField>
+						<InputField name="ВыбиратьСклад" id="110">
+							<DataPath>ВыбиратьСклад</DataPath>
 							<Title>
 								<v8:item>
 									<v8:lang>ru</v8:lang>
-									<v8:content>Значения по умолчанию</v8:content>
+									<v8:content>Склад</v8:content>
 								</v8:item>
 							</Title>
-							<Group>Vertical</Group>
-							<ExtendedTooltip name="ГруппаПоУмолчаниюРасширеннаяПодсказка" id="128"/>
-							<ChildItems>
-								<InputField name="ДоговорПоУмолчанию" id="118">
-									<DataPath>ДоговорПоУмолчанию</DataPath>
-									<Title>
-										<v8:item>
-											<v8:lang>ru</v8:lang>
-											<v8:content>Договор контрагента</v8:content>
-										</v8:item>
-									</Title>
-									<ContextMenu name="ДоговорПоУмолчаниюКонтекстноеМеню" id="119"/>
-									<ExtendedTooltip name="ДоговорПоУмолчаниюРасширеннаяПодсказка" id="120"/>
-									<Events>
-										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
-									</Events>
-								</InputField>
-								<InputField name="СкладПоУмолчанию" id="121">
-									<DataPath>СкладПоУмолчанию</DataPath>
-									<Title>
-										<v8:item>
-											<v8:lang>ru</v8:lang>
-											<v8:content>Склад</v8:content>
-										</v8:item>
-									</Title>
-									<ContextMenu name="СкладПоУмолчаниюКонтекстноеМеню" id="122"/>
-									<ExtendedTooltip name="СкладПоУмолчаниюРасширеннаяПодсказка" id="123"/>
-									<Events>
-										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
-									</Events>
-								</InputField>
-							</ChildItems>
-						</UsualGroup>
-						<RadioButtonField name="ВыбиратьБанковскийСчет" id="113">
+							<ContextMenu name="ВыбиратьСкладКонтекстноеМеню" id="111"/>
+							<ExtendedTooltip name="ВыбиратьСкладРасширеннаяПодсказка" id="112"/>
+							<Events>
+								<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
+							</Events>
+						</InputField>
+						<InputField name="СкладПоУмолчанию" id="121">
+							<DataPath>СкладПоУмолчанию</DataPath>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Склад по умолчанию</v8:content>
+								</v8:item>
+							</Title>
+							<ContextMenu name="СкладПоУмолчаниюКонтекстноеМеню" id="122"/>
+							<ExtendedTooltip name="СкладПоУмолчаниюРасширеннаяПодсказка" id="123"/>
+							<Events>
+								<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
+							</Events>
+						</InputField>
+						<InputField name="ВыбиратьБанковскийСчет" id="113">
 							<DataPath>ВыбиратьБанковскийСчет</DataPath>
 							<Title>
 								<v8:item>
@@ -450,14 +408,12 @@
 									<v8:content>Банковский счет</v8:content>
 								</v8:item>
 							</Title>
-							<TitleLocation>Top</TitleLocation>
-							<RadioButtonType>RadioButtons</RadioButtonType>
 							<ContextMenu name="ВыбиратьБанковскийСчетКонтекстноеМеню" id="114"/>
 							<ExtendedTooltip name="ВыбиратьБанковскийСчетРасширеннаяПодсказка" id="115"/>
 							<Events>
 								<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
 							</Events>
-						</RadioButtonField>
+						</InputField>
 					</ChildItems>
 				</Page>
 			</ChildItems>
@@ -563,11 +519,6 @@
 		<Attribute name="ВыбиратьБанковскийСчет" id="103">
 			<Type>
 				<v8:Type>xs:boolean</v8:Type>
-			</Type>
-		</Attribute>
-		<Attribute name="ДоговорПоУмолчанию" id="104">
-			<Type>
-				<v8:Type>cfg:CatalogRef.ДоговорыКонтрагентов</v8:Type>
 			</Type>
 		</Attribute>
 		<Attribute name="СкладПоУмолчанию" id="105">

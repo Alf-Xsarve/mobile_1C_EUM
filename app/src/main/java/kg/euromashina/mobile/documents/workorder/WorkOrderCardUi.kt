@@ -37,7 +37,7 @@ fun WorkOrderDialog(
             OrderHeader(order)
             if (order.status != WorkOrderStatus.SENT && order.message.isNotBlank()) ErrorNote(order.message)
             if (order.repairDescription.isNotBlank()) OrderText("Описание ремонта", order.repairDescription)
-            if (fields.contract) OrderText("Договор", order.contract?.name ?: "По умолчанию")
+            if (fields.contract) OrderText("Договор", order.contract?.name ?: "Основной")
             OrderLines("Детали для ремонта", order.lines)
             OrderLines("Услуги", order.services)
             if (order.comment.isNotBlank()) OrderText("Комментарий", order.comment)

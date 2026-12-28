@@ -43,7 +43,7 @@ fun ContractPickerDialog(
             if (state.cached && state.items.isNotEmpty()) Hint("Показаны сохранённые договоры")
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("contract-list")) {
-            item { ContractRow("По умолчанию", "", enabled) { onPick(null) } }
+            item { ContractRow("Основной", "", enabled) { onPick(null) } }
             if (rows.isEmpty() && !state.loading) item { NoContracts(state.error != null, query) }
             items(rows, key = { it.id }) { contract ->
                 ContractRow(contract.name, contractInfo(contract), enabled, Modifier.testTag("contract-item-${contract.id}")) {

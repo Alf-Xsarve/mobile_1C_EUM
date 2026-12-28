@@ -13,7 +13,6 @@ data class InvoiceFields(
     val contract: Boolean = false,
     val warehouse: Boolean = false,
     val bank: Boolean = false,
-    val organization: String = "",
 )
 
 /** Folders allowed for the current user. The items in them are read through OData. */
@@ -36,7 +35,6 @@ data class MobileCatalogSettings(
                     contract = fields.getBoolean("contract"),
                     warehouse = fields.getBoolean("warehouse"),
                     bank = fields.getBoolean("bank"),
-                    organization = fields.optString("organization").takeIf { it.isNotBlank() }?.let(::reference).orEmpty(),
                 ),
             )
         }

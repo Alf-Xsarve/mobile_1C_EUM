@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 
-const val HIDDEN_INVOICE_FIELDS = """{"contract":false,"warehouse":false,"bank":false,"organization":""}"""
+const val HIDDEN_INVOICE_FIELDS = """{"contract":false,"warehouse":false,"bank":false}"""
 
 /** Metadata saved from the real publication. */
 fun metadataFixture(): String =

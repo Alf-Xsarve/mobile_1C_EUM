@@ -229,10 +229,10 @@ class WorkOrderCloseTest {
 
     @Test fun onlyPermittedChoicesAreSentToOneC() {
         val server = OneC().apply {
-            fields = """{"contract":false,"warehouse":true,"bank":false,"organization":"$organization"}"""
+            fields = """{"contract":false,"warehouse":true,"bank":false}"""
         }
         val order = start(server, "permitted-fields-test")
-        assertEquals(InvoiceFields(warehouse = true, organization = organization), model.state.value.invoiceFields)
+        assertEquals(InvoiceFields(warehouse = true), model.state.value.invoiceFields)
         model.saveOrder(order.copy(accounting = InvoiceAccounting(warehouse = warehouse, bank = bank))) {}
         model.waitUntilIdle()
         close(order)

@@ -64,7 +64,7 @@ class WorkOrderEditorTest {
         compose.setContent {
             Editor(order) { state = state.copy(contracts = ContractState(it.id, DemoCatalogs.contracts(it.id))) }
         }
-        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "По умолчанию").performClick()
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "Основной").performClick()
         compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").performClick()
         compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "Основной договор · учебный")
         compose.onNodeWithTag("invoice-bank").performScrollTo().performClick()
@@ -73,7 +73,7 @@ class WorkOrderEditorTest {
         compose.onNodeWithText("Учебный покупатель", substring = false).performScrollTo().performClick()
         compose.waitForTag("catalog-item-demo-customer-2")
         compose.onNodeWithTag("catalog-item-demo-customer-2").performClick()
-        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "По умолчанию").performClick()
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "Основной").performClick()
         compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").assertDoesNotExist()
         compose.onNodeWithTag("contract-item-demo-contract-demo-customer-2-2").performClick()
         compose.onNodeWithText("Сохранить", substring = false).assertIsDisplayed().performClick()
