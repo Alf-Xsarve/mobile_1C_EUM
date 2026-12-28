@@ -13,6 +13,8 @@ data class ContractState(
     val loading: Boolean = false,
     val error: String? = null,
     val cached: Boolean = false,
+    /** Organisation of the contract that 1C uses when the user has not chosen one. Blank when it is not known. */
+    val organization: String = "",
 )
 
 fun ODataClient.contracts(customerId: String, schema: ODataSchema = metadata()): List<CatalogItem> {

@@ -227,6 +227,19 @@ class WorkOrderCloseTest {
         assertEquals("Checking must not resolve the fields again", 1, server.detailQueries.size)
     }
 
+    @Test fun accountsAreLimitedToTheOrganizationOfTheContract() {
+        val server = OneC().apply { fields = """{"contract":false,"warehouse":false,"bank":true}""" }
+        val order = start(server, "bank-organization-test")
+        model.loadContracts(order.customer)
+        model.waitUntilIdle()
+        assertEquals(organization, model.state.value.contracts.organization)
+        server.refusal = "У контрагента несколько договоров"
+        model.loadContracts(order.customer)
+        model.waitUntilIdle()
+        assertEquals("", model.state.value.contracts.organization)
+        assertNull(model.state.value.message)
+    }
+
     @Test fun onlyPermittedChoicesAreSentToOneC() {
         val server = OneC().apply {
             fields = """{"contract":false,"warehouse":true,"bank":false}"""

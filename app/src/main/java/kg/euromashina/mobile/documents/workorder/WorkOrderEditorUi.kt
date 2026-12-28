@@ -43,8 +43,9 @@ fun WorkOrderEditor(
     val draft = rememberSaveable(saver = WorkOrderDraft.Saver) { WorkOrderDraft.of(existing) }
     val opened = rememberSaveable { WorkOrderJson.encode(draft.order()) }
     var editedLine by remember { mutableStateOf<EditedLine?>(null) }
-    LaunchedEffect(draft.customer?.id, state.invoiceFields.contract) {
-        if (state.invoiceFields.contract) draft.customer?.let(onLoadContracts)
+    val needsContracts = state.invoiceFields.contract || state.invoiceFields.bank
+    LaunchedEffect(draft.customer?.id, needsContracts) {
+        if (needsContracts) draft.customer?.let(onLoadContracts)
     }
     val line = editedLine
     if (line != null) {
@@ -130,7 +131,8 @@ private fun OrderFields(state: AppState, draft: WorkOrderDraft, onPick: (OpenPic
     }
     if (permitted.bank) {
         val contract = draft.contract.takeIf { permitted.contract }
-        val organization = contract?.attribute("Организация_Key").orEmpty()
+        val organization = contract?.attribute("Организация_Key")
+            ?: state.contracts.takeIf { it.customerId == draft.customer?.id }?.organization.orEmpty()
         BankAccountField(draft.accounting.bank, organization, state.references) {
             draft.accounting = draft.accounting.copy(bank = it)
         }
