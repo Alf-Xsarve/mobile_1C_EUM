@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
+import java.io.File
 
 data class CatalogDetailState(
     val kind: CatalogKind,
@@ -38,11 +39,14 @@ data class ContractState(
 )
 
 
+data class InvoicePdf(val orderId: String, val number: String, val file: File)
+
 data class AppState(
     val invoices: List<Invoice> = emptyList(),
     val products: List<CatalogItem> = emptyList(),
     val customers: List<CatalogItem> = emptyList(),
-    val selected: Set<String> = emptySet(),
+    val invoiceFields: InvoiceFields = InvoiceFields(),
+    val invoicePdf: InvoicePdf? = null,
     val settings: ConnectionSettings = ConnectionSettings(),
     val account: AccountIdentity? = null,
     val demoMode: Boolean = false,
@@ -119,7 +123,7 @@ class AppViewModel @JvmOverloads constructor(application: Application,
         withContext(Dispatchers.IO) { database().restrictCatalogs(personal) }
         sessionClient = client
         preferences.edit().putString("url", settings.url).putString("username", settings.username).apply()
-        mutable.value = mutable.value.copy(settings = settings, account = client.identity, demoMode = false,
+        mutable.value = mutable.value.copy(settings = settings, account = client.identity, demoMode = false, invoiceFields = personal.invoiceFields,
             connectionEditorAuthorized = false, entityNames = if (client.identity.isProgrammer) schema.fields.keys.sorted() else emptyList())
         reload()
         startAutoSync()
@@ -147,12 +151,6 @@ class AppViewModel @JvmOverloads constructor(application: Application,
         store = null
         // Wipe visible catalogs, documents, selections and metadata when switching accounts.
         mutable.value = AppState(settings = mutable.value.settings)
-    }
-
-    fun select(id: String) {
-        if (!mutable.value.loggedIn || mutable.value.busy) return
-        val selected = mutable.value.selected
-        mutable.value = mutable.value.copy(selected = if (id in selected) selected - id else selected + id)
     }
 
     fun checkConnection() = perform {
@@ -184,7 +182,7 @@ class AppViewModel @JvmOverloads constructor(application: Application,
                 ensureActive()
                 if (sessionClient !== active) return@withContext
                 database.restrictCatalogs(personal)
-                mutable.update { state -> if (sessionClient === active) state.copy(
+                mutable.update { state -> if (sessionClient === active) state.copy(invoiceFields = personal.invoiceFields,
                     products = state.products.filter { it.group in personal.productGroups },
                     customers = state.customers.filter { it.group in personal.customerGroups }) else state }
                 val products = active.groupItems(CatalogKind.PRODUCTS.entity,personal.productGroups,schema) { count -> if (sessionClient === active) mutable.update { it.copy(syncProgress = "Номенклатура: $count") } }
@@ -197,7 +195,7 @@ class AppViewModel @JvmOverloads constructor(application: Application,
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (sessionClient === active) {
-                if ((error is ODataException && error.status == 401) || (error is MobileSettingsException && error.status in setOf(401,403))) { endSession(); mutable.update { it.copy(message = readableError(error)) } }
+                if (isSignInRejected(error)) { endSession(); mutable.update { it.copy(message = readableError(error)) } }
                 else mutable.update { it.copy(syncError = readableError(error)) }
             }
         } finally {
@@ -209,7 +207,7 @@ class AppViewModel @JvmOverloads constructor(application: Application,
     fun saveInvoice(invoice: Invoice, onSaved: () -> Unit) = perform {
         val database = database()
         val old = withContext(Dispatchers.IO) { database.invoices().firstOrNull { it.id == invoice.id } }
-        check(old == null || old.status in setOf(InvoiceStatus.DRAFT,InvoiceStatus.ERROR)) { "Отправленный или неподтверждённый счёт нельзя изменить" }
+        check(old == null || old.status in setOf(InvoiceStatus.DRAFT,InvoiceStatus.ERROR)) { "Закрытый или неподтверждённый заказ-наряд нельзя изменить" }
         invoice.validate()
         withContext(Dispatchers.IO) { database.save(invoice.copy(status = InvoiceStatus.DRAFT, message = "", exchangePayload = "")) }
         reload(); onSaved()
@@ -235,22 +233,64 @@ class AppViewModel @JvmOverloads constructor(application: Application,
         }
     }
 
-    fun prepareSending() = perform {
-        check(!mutable.value.demoMode) { "Учебные счета не отправляются в 1С" }
+    /** Closes the work order: creates the invoice in 1C and downloads its print form. Also re-checks an unconfirmed one. */
+    fun closeOrder(id: String) = perform {
+        check(!mutable.value.demoMode) { "В учебном режиме заказ-наряд нельзя закрыть: счёт создаётся в 1С" }
         val active = client()
         val database = database()
-        val selected = mutable.value.selected.toSet()
-        val rows = withContext(Dispatchers.IO) { database.invoices().filter { it.id in selected } }
-        withContext(Dispatchers.IO) {
-            val sender = InvoiceSender(active) { invoice ->
-                database.save(invoice)
-                mutable.update { state -> if (sessionClient === active) state.copy(invoices = state.invoices.map { if (it.id == invoice.id) invoice else it }) else state }
+        val order = checkNotNull(withContext(Dispatchers.IO) { database.invoices().firstOrNull { it.id == id } }) { "Заказ-наряд не найден" }
+        check(order.status != InvoiceStatus.SENT) { "Заказ-наряд уже закрыт" }
+        val fields = mutable.value.invoiceFields
+        fun store(invoice: Invoice) {
+            database.save(invoice)
+            mutable.update { state -> if (sessionClient === active) state.copy(invoices = state.invoices.map { if (it.id == invoice.id) invoice else it }) else state }
+        }
+        val result = withContext(Dispatchers.IO) {
+            val ready = if (order.status in setOf(InvoiceStatus.SENDING, InvoiceStatus.UNCERTAIN)) order else try {
+                val currency = database.references()["Catalog_Валюты"].orEmpty().firstOrNull { it.code == "417" }?.id
+                completeWorkOrder(active, order, fields, checkNotNull(currency) { "Не загружена валюта KGS (417). Обновите справочники на вкладке «Загрузка»" })
+            } catch (error: Exception) {
+                if (error !is CancellationException) store(order.copy(status = InvoiceStatus.ERROR, message = readableError(error)))
+                throw error
             }
-            rows.filter { it.status != InvoiceStatus.SENT }.forEach { sender.send(it) }
+            val sent = InvoiceSender(active, ::store).send(ready)
+            // A rejected order keeps only what the user entered, so corrected 1C defaults apply next time.
+            if (sent.status == InvoiceStatus.ERROR) order.copy(status = sent.status, message = sent.message).also(::store) else sent
         }
         reload()
-        mutable.update { it.copy(selected = it.selected.filterTo(mutableSetOf()) { id -> it.invoices.none { row -> row.id == id && row.status == InvoiceStatus.SENT } },
-            message = "Подтверждено: ${it.invoices.count { row -> row.id in selected && row.status == InvoiceStatus.SENT }}. Ошибок: ${it.invoices.count { row -> row.id in selected && row.status == InvoiceStatus.ERROR }}. Нужна сверка: ${it.invoices.count { row -> row.id in selected && row.status == InvoiceStatus.UNCERTAIN }}.") }
+        if (result.status != InvoiceStatus.SENT) error(result.message)
+        try { showPdf(result, refresh = true) }
+        catch (error: Exception) {
+            if (error is CancellationException || isSignInRejected(error)) throw error
+            mutable.update { it.copy(message = "Заказ-наряд закрыт, создан счёт № ${result.remoteNumber}. PDF получить не удалось: ${readableError(error)}. Попробуйте ещё раз из карточки заказ-наряда.") }
+        }
+    }
+
+    /** Opens the saved print form, or downloads it when there is none or a fresh copy is requested. */
+    fun openInvoicePdf(id: String, refresh: Boolean = false) = perform {
+        showPdf(checkNotNull(mutable.value.invoices.firstOrNull { it.id == id && it.status == InvoiceStatus.SENT }) { "Сначала закройте заказ-наряд" }, refresh)
+    }
+
+    fun closeInvoicePdf() { mutable.update { it.copy(invoicePdf = null) } }
+
+    private suspend fun showPdf(invoice: Invoice, refresh: Boolean) {
+        val active = client()
+        val file = withContext(Dispatchers.IO) {
+            val folder = File(getApplication<Application>().filesDir, "invoices/${active.identity.databaseName.removeSuffix(".db")}/${invoice.id}")
+            // A new name for every copy: the preview must not keep showing a replaced file.
+            val saved = folder.listFiles { entry -> entry.extension == "pdf" }?.maxByOrNull { it.lastModified() }
+            if (saved != null && !refresh) saved else {
+                val bytes = active.invoicePdf(invoice.remoteId)
+                check(folder.isDirectory || folder.mkdirs()) { "Не удалось сохранить PDF на телефоне" }
+                val number = invoice.remoteNumber.replace(Regex("[^\\p{L}\\p{N}-]"), "_").ifBlank { invoice.id.take(8) }
+                val part = File(folder, "download.part").apply { writeBytes(bytes) }
+                val target = File(folder, "Счет_${number}_${System.currentTimeMillis()}.pdf")
+                check(part.renameTo(target)) { "Не удалось сохранить PDF на телефоне" }
+                folder.listFiles { entry -> entry.extension == "pdf" && entry != target }?.forEach { it.delete() }
+                target
+            }
+        }
+        mutable.update { state -> if (sessionClient === active) state.copy(invoicePdf = InvoicePdf(invoice.id, invoice.remoteNumber, file)) else state }
     }
 
     fun closeCatalogDetail() { mutable.update { it.copy(catalogDetail = null) } }
@@ -357,6 +397,9 @@ class AppViewModel @JvmOverloads constructor(application: Application,
         mutable.update { it.copy(invoices = snapshot.first, products = snapshot.second, customers = snapshot.third, lastCatalogSync = updatedAt, references = references) }
     }
 
+    private fun isSignInRejected(error: Exception) =
+        (error is ODataException && error.status == 401) || (error is MobileSettingsException && error.status in setOf(401, 403))
+
     private fun perform(action: suspend () -> Unit) {
         if (mutable.value.busy) return
         mutable.value = mutable.value.copy(busy = true, message = null)
@@ -364,7 +407,7 @@ class AppViewModel @JvmOverloads constructor(application: Application,
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
-                if ((error is ODataException && error.status == 401) || (error is MobileSettingsException && error.status in setOf(401,403))) { endSession(); mutable.update { it.copy(message = readableError(error)) } }
+                if (isSignInRejected(error)) endSession()
                 mutable.value = mutable.value.copy(message = readableError(error))
             } finally { mutable.value = mutable.value.copy(busy = false, syncProgress = null) }
         }

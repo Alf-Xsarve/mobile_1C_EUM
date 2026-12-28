@@ -37,8 +37,8 @@ fun invoiceMarker(invoice: Invoice) = "EMID-${invoice.id}"
 fun validateForSending(invoice: Invoice) {
     invoice.validate()
     java.time.LocalDateTime.parse(invoice.date)
-    require(ODataClient.GUID.matches(invoice.id)) { "Некорректный идентификатор счёта" }
-    require(invoice.contract != null && ODataClient.GUID.matches(invoice.contract.id)) { "Выберите договор" }
+    require(ODataClient.GUID.matches(invoice.id)) { "Некорректный идентификатор заказ-наряда" }
+    require(invoice.contract != null && ODataClient.GUID.matches(invoice.contract.id)) { "Не определён договор контрагента" }
     require(invoice.vehiclePlate.isNotBlank() && invoice.repairDescription.isNotBlank()) { "Заполните госномер и описание ремонта" }
     val a = invoice.accounting
     fun ref(value: String, label: String) { require(ODataClient.GUID.matches(value) && value != EMPTY_REF) { "Выберите: $label" } }
@@ -67,7 +67,7 @@ private fun buildInvoicePayload(invoice: Invoice): JSONObject {
                 })
         }
     }
-    return JSONObject().put("Date",invoice.date).put("Posted",false).put("Организация_Key",a.organization).put("Склад_Key",a.warehouse.ifBlank { EMPTY_REF })
+    return JSONObject().put("Date",invoice.closedAt.ifBlank { invoice.date }).put("Posted",false).put("Организация_Key",a.organization).put("Склад_Key",a.warehouse.ifBlank { EMPTY_REF })
         .put("Контрагент_Key",invoice.customer.id).put("ДоговорКонтрагента_Key",invoice.contract?.id ?: EMPTY_REF).put("БанковскийСчет_Key",a.bank)
         .put("ВалютаДокумента_Key",a.currency).put("Курс",1).put("Кратность",1).put("СтавкаНДС_Key",EMPTY_REF)
         .put("СтавкаНСП_Key",EMPTY_REF).put("СтавкаНСПУслуги_Key",EMPTY_REF)
@@ -75,6 +75,20 @@ private fun buildInvoicePayload(invoice: Invoice): JSONObject {
         .put("ВыводитьДоговорВПФ",true).put("ВыводитьКомментарийВПФ",true).put("ТочностьЦены",2)
         .put("Комментарий",listOf(invoiceMarker(invoice),"Госномер: ${invoice.vehiclePlate}",invoice.repairDescription,invoice.comment).filter { it.isNotBlank() }.joinToString("\n"))
         .put("СуммаДокумента",invoice.subtotal).put("Товары",rows(invoice.lines,false)).put("Услуги",rows(invoice.services,true))
+}
+
+/** Closing a work order: 1C supplies the hidden fields, then the usual invoice payload can be built. */
+fun completeWorkOrder(client: ODataClient, order: Invoice, fields: InvoiceFields, currency: String,
+    closedAt: String = java.time.LocalDateTime.now().withNano(0).toString()): Invoice {
+    order.validateForClosing()
+    val details = client.invoiceDetails(order.customer.id, if (fields.contract) order.contract?.id.orEmpty() else "",
+        if (fields.warehouse) order.accounting.warehouse else "", if (fields.bank) order.accounting.bank else "")
+    require(order.lines.isEmpty() || details.warehouse.isNotBlank()) {
+        if (fields.warehouse) "Выберите склад: он нужен для деталей" else "Для деталей нужен склад. Укажите склад по умолчанию в настройках мобильного пользователя в 1С"
+    }
+    val contract = CatalogItem.fromOData(client.record(CONTRACTS_ENTITY, details.contract))
+    return order.copy(contract = contract, closedAt = closedAt, accounting = InvoiceAccounting(organization = details.organization,
+        warehouse = details.warehouse, bank = details.bank, currency = currency, priceType = contract.attribute("ТипЦен_Key")))
 }
 
 /** Freeze the old wire representation only when reading an already attempted 0.7 document.

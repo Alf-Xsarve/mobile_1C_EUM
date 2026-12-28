@@ -14,41 +14,39 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kg.euromashina.mobile.data.*
 
+/** Only the fields that 1C lets this user choose. An untouched field gets its default value from 1C. */
 @Composable
-fun AccountingEditor(value: InvoiceAccounting, references: Map<String,List<CatalogItem>>, onChange: (InvoiceAccounting)->Unit) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+fun AccountingEditor(value: InvoiceAccounting, fields: InvoiceFields, organization: String, references: Map<String,List<CatalogItem>>, onChange: (InvoiceAccounting)->Unit) {
     var choosing by remember { mutableStateOf("") }
-    fun name(entity: String,id: String) = references[entity].orEmpty().firstOrNull { it.id==id }?.name ?: "Не выбрано"
-    val organization=name("Catalog_Организации",value.organization)
-    Text("Организация: $organization",style=MaterialTheme.typography.bodySmall)
-    TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Скрыть реквизиты 1С" else "Реквизиты 1С")}
-    if(expanded) {
-        Text("Валюта счёта: KGS",style=MaterialTheme.typography.bodySmall)
-        listOf("Склад" to "Catalog_Склады","Банковский счёт" to "Catalog_БанковскиеСчета").forEach { (label,entity)->
-            val id=if(entity=="Catalog_Склады")value.warehouse else value.bank
-            OutlinedButton(onClick={choosing=entity},modifier=Modifier.fillMaxWidth()) {Text("$label: ${name(entity,id)}")}
+    val visible = listOfNotNull("Catalog_Склады".takeIf { fields.warehouse }, "Catalog_БанковскиеСчета".takeIf { fields.bank })
+    visible.forEach { entity ->
+        val warehouse = entity == "Catalog_Склады"
+        val id = if (warehouse) value.warehouse else value.bank
+        val name = if (id.isBlank()) "по умолчанию" else references[entity].orEmpty().firstOrNull { it.id == id }?.name ?: "недоступен"
+        OutlinedButton(onClick = { choosing = entity }, modifier = Modifier.fillMaxWidth().testTag(if (warehouse) "invoice-warehouse" else "invoice-bank")) {
+            Text("${if (warehouse) "Склад" else "Банковский счёт"}: $name")
         }
-        Row {Checkbox(value.cashless,{onChange(value.copy(cashless=it))});Text("Безналичный расчёт")}
     }
-    if(choosing.isNotEmpty()) {
-        val entity=choosing
-        val rows=references[entity].orEmpty().filter { entity!="Catalog_БанковскиеСчета" || (it.attribute("Owner").equals(value.organization,true) && it.attribute("Owner_Type").endsWith("Catalog_Организации")) }
-        ReferencePicker(rows,onDismiss={choosing=""}) { selected ->
-            onChange(if(choosing=="Catalog_Склады") value.copy(warehouse=selected.id) else value.copy(bank=selected.id))
-            choosing=""
+    if (choosing.isNotEmpty()) {
+        val rows = references[choosing].orEmpty().filter { choosing != "Catalog_БанковскиеСчета" ||
+            (it.attribute("Owner_Type").endsWith("Catalog_Организации") && (organization.isBlank() || it.attribute("Owner").equals(organization, true))) }
+        ReferencePicker(rows, onDismiss = { choosing = "" }) { selected ->
+            onChange(if (choosing == "Catalog_Склады") value.copy(warehouse = selected?.id.orEmpty()) else value.copy(bank = selected?.id.orEmpty()))
+            choosing = ""
         }
     }
 }
 
 @Composable
-private fun ReferencePicker(rows: List<CatalogItem>, onDismiss:()->Unit, onPick:(CatalogItem)->Unit) {
+private fun ReferencePicker(rows: List<CatalogItem>, onDismiss:()->Unit, onPick:(CatalogItem?)->Unit) {
     var query by rememberSaveable {mutableStateOf("")}
     Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(Modifier.fillMaxSize()) {Column(Modifier.safeDrawingPadding().fillMaxSize().padding(12.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Выбор из 1С",style=MaterialTheme.typography.titleLarge);TextButton(onClick=onDismiss){Text("Закрыть")}}
             OutlinedTextField(query,{query=it},singleLine=true,label={Text("Поиск")},modifier=Modifier.fillMaxWidth())
             LazyColumn(Modifier.weight(1f)) {
-                if(rows.isEmpty())item{Text("Нет доступных элементов. Проверьте загрузку справочников и настройки договора.")}
+                if(rows.isEmpty())item{Text("Нет доступных элементов. Обновите справочники на вкладке «Загрузка».")}
+                item{Text("По умолчанию",modifier=Modifier.fillMaxWidth().clickable{onPick(null)}.padding(vertical=14.dp));HorizontalDivider()}
                 items(rows.filter{it.name.contains(query,true)||it.code.contains(query,true)},key={it.id}){row->
                     Text(row.name,modifier=Modifier.fillMaxWidth().clickable{onPick(row)}.padding(vertical=14.dp))
                     HorizontalDivider()

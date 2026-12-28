@@ -44,11 +44,7 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
     fun snapshot() = initial.copy(customer = customer ?: CatalogItem("",""),contract = contract,accounting = accounting,
         vehiclePlate = vehicle.trim(),repairDescription = repair.trim(),date = "${date}T00:00:00",comment = comment,
         lines = lines, services = services, status = InvoiceStatus.DRAFT, exchangePayload = "")
-    LaunchedEffect(customer?.id) { customer?.let(onLoadContracts) }
-    LaunchedEffect(state.references,contract?.id) {
-        val currency = state.references["Catalog_Валюты"].orEmpty().firstOrNull { it.code == "417" }?.id.orEmpty()
-        accounting = accounting.copy(currency = accounting.currency.ifBlank { currency })
-    }
+    LaunchedEffect(customer?.id,state.invoiceFields.contract) { if(state.invoiceFields.contract) customer?.let(onLoadContracts) }
     LaunchedEffect(customer,contract,accounting,vehicle,repair,date,comment,lines,services) { draft = InvoiceJson.encode(snapshot()) }
     val editingItem = product
     if (editingItem != null) {
@@ -79,13 +75,14 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
         return
     }
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text(if(existing==null)"Новый счёт" else "Изменение счёта",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-        OutlinedTextField(date,{date=it},label={Text("Дата счёта, ГГГГ-ММ-ДД")},singleLine=true,modifier=Modifier.fillMaxWidth())
+        Text(if(existing==null)"Новый заказ-наряд" else "Изменение заказ-наряда",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        OutlinedTextField(date,{date=it},label={Text("Дата, ГГГГ-ММ-ДД")},singleLine=true,modifier=Modifier.fillMaxWidth())
         OutlinedButton(onClick={customerPicker=true},enabled=!state.busy,modifier=Modifier.fillMaxWidth()) {Text(customer?.name?:"Выбрать контрагента")}
-        OutlinedButton(onClick={contractPicker=true},enabled=customer!=null && !state.busy,modifier=Modifier.fillMaxWidth().testTag("invoice-contract")){Text(contract?.let{"Договор: ${it.name}"}?:"Выбрать договор")}
+        if(state.invoiceFields.contract) OutlinedButton(onClick={contractPicker=true},enabled=customer!=null && !state.busy,modifier=Modifier.fillMaxWidth().testTag("invoice-contract")){Text("Договор: ${contract?.name ?: "по умолчанию"}")}
         OutlinedTextField(vehicle,{vehicle=it},label={Text("Госномер автомобиля")},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("invoice-vehicle"))
         OutlinedTextField(repair,{repair=it},label={Text("Описание ремонта / назначение услуг")},modifier=Modifier.fillMaxWidth().testTag("invoice-repair"))
-        AccountingEditor(accounting,state.references,{accounting=it})
+        AccountingEditor(accounting,state.invoiceFields,contract?.takeIf{state.invoiceFields.contract}?.attribute("Организация_Key").orEmpty().ifBlank{state.invoiceFields.organization},
+            state.references,{accounting=it})
         for ((section,rows) in listOf(false to lines,true to services)) {
             Text(if(section)"Услуги" else "Детали для ремонта",fontWeight=FontWeight.Bold)
             rows.forEachIndexed { index,line->
@@ -98,14 +95,14 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
                     }
                 }}
             }
-            OutlinedButton(onClick={serviceSection=section;editIndex=null;productPicker=true},enabled=!state.busy && contract!=null,modifier=Modifier.fillMaxWidth()) {Text(if(section)"Добавить услугу" else "Добавить деталь")}
+            OutlinedButton(onClick={serviceSection=section;editIndex=null;productPicker=true},enabled=!state.busy,modifier=Modifier.fillMaxWidth()) {Text(if(section)"Добавить услугу" else "Добавить деталь")}
         }
         OutlinedTextField(comment,{comment=it},label={Text("Комментарий")},modifier=Modifier.fillMaxWidth())
         val invoice=snapshot()
         Text("Итого: ${invoice.total.money()} KGS",style=MaterialTheme.typography.titleLarge)
-        Text("В 1С отправляется непроведённый счёт. Акт оформляется стандартными средствами 1С.",style=MaterialTheme.typography.bodySmall)
+        Text("Когда закончите работу, закройте заказ-наряд: в 1С будет создан счёт на оплату.",style=MaterialTheme.typography.bodySmall)
         error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-        Button(onClick={runCatching { java.time.LocalDate.parse(date); invoice.validate() }.onSuccess{onSave(invoice)}.onFailure{error=it.message?:"Проверьте данные"}},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Сохранить черновик")}
+        Button(onClick={runCatching { java.time.LocalDate.parse(date); invoice.validate() }.onSuccess{onSave(invoice)}.onFailure{error=it.message?:"Проверьте данные"}},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Сохранить")}
         TextButton(onClick=onCancel,enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Отмена")}
     }
     if(customerPicker) CatalogPickerDialog(CatalogKind.CUSTOMERS,state.customers,!state.busy,{customerPicker=false},onPick={
@@ -114,8 +111,7 @@ fun RepairInvoiceEditor(state: AppState, existing: Invoice?, onLoadContracts: (C
     if(contractPicker) customer?.let { selected -> ContractPickerDialog(selected.name,state.contracts.takeIf{it.customerId==selected.id}?:ContractState(selected.id,loading=true),!state.busy,
         onRefresh={onLoadContracts(selected)},onPick={item->
             contract=item
-            accounting=accounting.copy(organization=item?.attribute("Организация_Key").orEmpty(),priceType=item?.attribute("ТипЦен_Key").orEmpty(),
-                bank="")
+            accounting=accounting.copy(bank="")
             contractPicker=false
         },onDismiss={contractPicker=false}) }
     if(productPicker) CatalogPickerDialog(CatalogKind.PRODUCTS,remember(state.products,serviceSection){invoiceCatalog(state.products,serviceSection)},!state.busy,{productPicker=false},onPick={

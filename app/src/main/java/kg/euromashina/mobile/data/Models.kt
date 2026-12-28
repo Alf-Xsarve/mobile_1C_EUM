@@ -58,10 +58,11 @@ data class InvoiceLine(
 }
 
 enum class InvoiceStatus(val label: String) {
-    DRAFT("Черновик"), SENDING("Отправляется"), SENT("Отправлен"),
-    ERROR("Ошибка"), UNCERTAIN("Нужна сверка с 1С"),
+    DRAFT("В работе"), SENDING("Закрывается"), SENT("Закрыт"),
+    ERROR("Не закрыт"), UNCERTAIN("Нужна сверка с 1С"),
 }
 
+/** A work order in the app; closing it creates the invoice in 1C. */
 data class Invoice(
     val id: String = UUID.randomUUID().toString(),
     val date: String = LocalDateTime.now().withNano(0).toString(),
@@ -78,11 +79,17 @@ data class Invoice(
     val accounting: InvoiceAccounting = InvoiceAccounting(),
     val remoteNumber: String = "",
     val exchangePayload: String = "",
+    val closedAt: String = "",
 ) {
     val subtotal: BigDecimal get() = (lines + services).fold(BigDecimal.ZERO) { sum, line -> sum + line.total }
 
     val total: BigDecimal get() = if (status in setOf(InvoiceStatus.SENT,InvoiceStatus.SENDING,InvoiceStatus.UNCERTAIN) && exchangePayload.isNotBlank())
         runCatching { JSONObject(exchangePayload).get("СуммаДокумента").toString().toBigDecimal() }.getOrDefault(subtotal) else subtotal
+
+    fun validateForClosing() {
+        validate()
+        require(vehiclePlate.isNotBlank() && repairDescription.isNotBlank()) { "Заполните госномер и описание ремонта" }
+    }
 
     fun validate() {
         require(customer.id.isNotBlank() && !customer.isFolder) { "Выберите контрагента, а не папку" }
@@ -104,7 +111,7 @@ object InvoiceJson {
         json.optString("parentId"), json.optBoolean("isFolder"), json.optString("attributesJson", "{}"))
 
     fun encode(invoice: Invoice): String = JSONObject().apply {
-        put("exchangePayload", invoice.exchangePayload)
+        put("exchangePayload", invoice.exchangePayload); put("closedAt", invoice.closedAt)
         put("id", invoice.id); put("date", invoice.date); put("customer", item(invoice.customer))
         put("vehiclePlate", invoice.vehiclePlate); put("repairDescription", invoice.repairDescription)
         put("accounting", invoice.accounting.json()); put("remoteNumber", invoice.remoteNumber)
@@ -143,6 +150,7 @@ object InvoiceJson {
             accounting = InvoiceAccounting.fromJson(json.optJSONObject("accounting") ?: JSONObject()),
             remoteNumber = json.optString("remoteNumber"),
             exchangePayload = json.optString("exchangePayload"),
+            closedAt = json.optString("closedAt"),
         )
         if (!json.has("exchangePayload") && invoice.status in setOf(InvoiceStatus.SENT,InvoiceStatus.SENDING,InvoiceStatus.UNCERTAIN))
             invoice.copy(exchangePayload = legacyPayloadForMigration(invoice)) else invoice

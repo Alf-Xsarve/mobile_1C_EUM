@@ -36,7 +36,7 @@ fun ContractPickerDialog(customerName: String, state: ContractState, enabled: Bo
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
                 if (state.cached && state.items.isNotEmpty()) Text("Показаны сохранённые договоры", modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { onPick(null) }, enabled = enabled) { Text("Без договора") }
+                    TextButton(onClick = { onPick(null) }, enabled = enabled) { Text("По умолчанию") }
                     TextButton(onClick = onRefresh, enabled = enabled && !state.loading) { Text("Обновить") }
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("contract-list")) {

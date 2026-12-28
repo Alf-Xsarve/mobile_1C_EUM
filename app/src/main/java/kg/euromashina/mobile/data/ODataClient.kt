@@ -9,15 +9,41 @@ import java.nio.charset.StandardCharsets
 import java.util.Base64
 
 data class ODataResponse(val status: Int, val body: String)
+class BinaryResponse(val status: Int, val body: ByteArray)
 
 fun interface ODataTransport {
     fun get(target: URI, authorization: String?, accept: String): ODataResponse
     fun post(target: URI, authorization: String, body: String): ODataResponse = error("POST не поддерживается этим транспортом")
+    fun getBytes(target: URI, authorization: String): BinaryResponse = error("Загрузка файлов не поддерживается этим транспортом")
 }
 
 class UrlConnectionTransport : ODataTransport {
     override fun get(target: URI, authorization: String?, accept: String): ODataResponse = request(target, authorization, accept, null)
     override fun post(target: URI, authorization: String, body: String): ODataResponse = request(target, authorization, "application/json", body)
+    override fun getBytes(target: URI, authorization: String): BinaryResponse {
+        val connection = target.toURL().openConnection() as HttpURLConnection
+        return try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 60_000
+            connection.setRequestProperty("Accept", "application/pdf, application/json")
+            connection.setRequestProperty("Authorization", authorization)
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = java.io.ByteArrayOutputStream()
+            stream?.use { input ->
+                val chunk = ByteArray(16_384)
+                while (true) {
+                    val count = input.read(chunk)
+                    if (count < 0) break
+                    body.write(chunk, 0, count)
+                    check(body.size() <= 20_000_000) { "Файл счёта превышает допустимый размер" }
+                }
+            }
+            BinaryResponse(status, body.toByteArray())
+        } finally { connection.disconnect() }
+    }
     private fun request(target: URI, authorization: String?, accept: String, payload: String?): ODataResponse {
         val connection = target.toURL().openConnection() as HttpURLConnection
         return try {
@@ -134,13 +160,41 @@ class ODataClient(
 
     /** Personal lists are resolved by 1C from the authenticated information-base user. */
     fun mobileSettings(): MobileCatalogSettings {
-        val endpoint = URI(base.toASCIIString().removeSuffix("odata/standard.odata/") + "hs/mobile-settings/settings")
+        val endpoint = service("settings")
         val anonymous = transport.get(endpoint, null, "application/json")
         if (anonymous.status in 200..299) error("HTTP-сервис настроек разрешает вход без проверки пользователя. Проверьте публикацию 1С")
         if (anonymous.status != 401 && anonymous.status != 403) throw MobileSettingsException(anonymous.status)
         val response = transport.get(endpoint, authorization, "application/json")
         if (response.status !in 200..299) throw MobileSettingsException(response.status)
         return MobileCatalogSettings.parse(response.body)
+    }
+
+    private fun service(path: String) = URI(base.toASCIIString().removeSuffix("odata/standard.odata/") + "hs/mobile-settings/" + path)
+
+    private fun serviceFailure(status: Int, body: String): Exception {
+        if (status == 401 || status == 403) return MobileSettingsException(status)
+        val message = runCatching { JSONObject(body).optString("message") }.getOrDefault("")
+        return IOException(message.ifBlank { if (status == 404) "Функция не найдена в 1С. Установите расширение 4.1.0 и опубликуйте его HTTP-сервис" else "Ошибка ответа 1С: HTTP $status" })
+    }
+
+    /** 1C fills in the fields hidden from the user and checks the chosen ones. */
+    fun invoiceDetails(customer: String, contract: String = "", warehouse: String = "", bank: String = ""): InvoiceDetails {
+        val values = mapOf("customer" to customer, "contract" to contract, "warehouse" to warehouse, "bank" to bank).filterValues { it.isNotBlank() }
+        require(values.values.all { GUID.matches(it) } && customer.isNotBlank()) { "Некорректная ссылка в реквизитах счёта" }
+        val response = transport.get(service("invoice-details?" + values.entries.joinToString("&") { "${it.key}=${it.value}" }), authorization, "application/json")
+        if (response.status !in 200..299) throw serviceFailure(response.status, response.body)
+        val json = JSONObject(response.body)
+        fun id(name: String) = json.getString(name).also { require(GUID.matches(it) && it != EMPTY_REF) { "1С вернула некорректную ссылку: $name" } }
+        return InvoiceDetails(id("contract"), id("organization"), id("bank"), json.optString("warehouse").takeIf { it.isNotBlank() }?.let { id("warehouse") }.orEmpty())
+    }
+
+    /** The standard 1C print form of the invoice. */
+    fun invoicePdf(id: String): ByteArray {
+        require(GUID.matches(id)) { "Некорректная ссылка на счёт" }
+        val response = transport.getBytes(service("invoices/$id/pdf"), authorization)
+        if (response.status !in 200..299) throw serviceFailure(response.status, response.body.toString(Charsets.UTF_8))
+        check(response.body.size > 4 && String(response.body, 0, 4, Charsets.ISO_8859_1) == "%PDF") { "1С вернула не PDF-файл" }
+        return response.body
     }
 
     /** Items of the allowed folders and of all folders nested in them. */
