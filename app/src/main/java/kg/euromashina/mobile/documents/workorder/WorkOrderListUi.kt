@@ -74,10 +74,10 @@ private fun OrderPanel(order: WorkOrder, onOpen: () -> Unit) = Panel(onClick = o
     Column(Modifier.padding(Dimens.screen), verticalArrangement = Arrangement.spacedBy(Dimens.tiny)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.small), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                order.vehiclePlate.ifBlank { "Без госномера" },
+                order.serialNumber.ifBlank { "Без серийного номера" },
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge,
-                color = if (order.vehiclePlate.isBlank()) colors.onSurfaceVariant else colors.onSurface,
+                color = if (order.serialNumber.isBlank()) colors.onSurfaceVariant else colors.onSurface,
             )
             StatusBadge(order.status)
         }

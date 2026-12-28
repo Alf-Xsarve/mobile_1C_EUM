@@ -101,10 +101,10 @@ private fun OrderFields(state: AppState, draft: WorkOrderDraft, onPick: (OpenPic
     val enabled = !state.busy
     val permitted = state.invoiceFields
     OrderTextField(
-        "Госномер",
-        draft.vehiclePlate,
-        { draft.vehiclePlate = it },
-        Modifier.testTag("invoice-vehicle"),
+        "Серийный номер",
+        draft.serialNumber,
+        { draft.serialNumber = it },
+        Modifier.testTag("order-serial-number"),
         capitalization = KeyboardCapitalization.Characters,
         singleLine = true,
         textStyle = MaterialTheme.typography.titleLarge,

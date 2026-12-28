@@ -56,7 +56,7 @@ class WorkOrderPicturesTest {
         status = status,
         message = message,
         remoteNumber = number,
-        vehiclePlate = plate,
+        serialNumber = plate,
         repairDescription = "Диагностика и ремонт трансмиссии Allison",
     )
 

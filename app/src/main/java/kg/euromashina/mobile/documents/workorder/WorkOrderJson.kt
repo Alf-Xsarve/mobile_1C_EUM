@@ -15,7 +15,8 @@ object WorkOrderJson {
         .put("id", order.id)
         .put("date", order.date)
         .put("customer", encodeItem(order.customer))
-        .put("vehiclePlate", order.vehiclePlate)
+        // The key is kept from earlier versions, so that saved orders can be read.
+        .put("vehiclePlate", order.serialNumber)
         .put("repairDescription", order.repairDescription)
         .put("accounting", order.accounting.json())
         .put("remoteNumber", order.remoteNumber)
@@ -43,7 +44,7 @@ object WorkOrderJson {
             remoteId = json.optString("remoteId"),
             message = json.optString("message"),
             contract = json.optJSONObject("contract")?.let(::decodeItem),
-            vehiclePlate = json.optString("vehiclePlate"),
+            serialNumber = json.optString("vehiclePlate"),
             repairDescription = json.optString("repairDescription"),
             accounting = InvoiceAccounting.fromJson(json.optJSONObject("accounting") ?: JSONObject()),
             remoteNumber = json.optString("remoteNumber"),

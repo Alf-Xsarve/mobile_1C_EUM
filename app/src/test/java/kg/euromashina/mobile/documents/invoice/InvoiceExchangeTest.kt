@@ -54,7 +54,7 @@ class InvoiceExchangeTest {
             customer = customer,
             contract = CatalogItem(id(10), "Договор", attributesJson = contract.toString()),
             accounting = accounting,
-            vehiclePlate = "288 AR",
+            serialNumber = "288 AR",
             repairDescription = "Ремонт Allison",
             lines = listOf(line(part, "1", "1000.00", accounting)),
             services = listOf(line(service, "2", "2050.00", accounting).copy(workDescription = "Замер давления", hourly = true)),
@@ -80,10 +80,12 @@ class InvoiceExchangeTest {
         var posts = 0
         var stored: JSONObject? = null
         var timeoutAfterCommit = false
+        var searchRefusedAfterPost = false
         var reject = false
 
         override fun get(target: URI, authorization: String?, accept: String): ODataResponse {
             if (target.path.endsWith("\$metadata")) return ODataResponse(200, metadata)
+            if (searchRefusedAfterPost && posts > 0 && target.path.endsWith(INVOICE_ENTITY)) return ODataResponse(403, "")
             if (target.path.endsWith(INVOICE_ENTITY)) return stored?.let { rowsResponse(it) } ?: rowsResponse()
             assertFalse(target.path.contains("Catalog_Ставки"))
             val query = URLDecoder.decode(target.rawQuery, "UTF-8")
@@ -135,7 +137,7 @@ class InvoiceExchangeTest {
         assertEquals(1, payload.getJSONArray("Услуги").length())
         val service = payload.getJSONArray("Услуги").getJSONObject(0)
         assertEquals("288 AR; Замер давления; 2 ч × 2050.00 KGS/ч", service.getString("ДополнительныеСведения"))
-        assertEquals("EMID-${id(20)}\nГосномер: 288 AR\nРемонт Allison", payload.getString("Комментарий"))
+        assertEquals("EMID-${id(20)}\nСерийный номер: 288 AR\nРемонт Allison", payload.getString("Комментарий"))
         assertEquals("5100.00", result.total.money())
         assertEquals(result, WorkOrderJson.decode(WorkOrderJson.encode(result)))
     }
@@ -146,6 +148,13 @@ class InvoiceExchangeTest {
         assertEquals(WorkOrderStatus.UNCERTAIN, uncertain.status)
         val confirmed = server.sender().send(uncertain)
         assertEquals(WorkOrderStatus.SENT, confirmed.status)
+        assertEquals(1, server.posts)
+    }
+
+    @Test fun createdInvoiceThatCannotBeCheckedStaysUncertain() {
+        val server = Server().apply { searchRefusedAfterPost = true }
+        val result = server.sender().send(order())
+        assertEquals(WorkOrderStatus.UNCERTAIN, result.status)
         assertEquals(1, server.posts)
     }
 
@@ -167,7 +176,7 @@ class InvoiceExchangeTest {
         val server = Server().apply { reject = true }
         assertEquals(WorkOrderStatus.ERROR, server.sender().send(order()).status)
         assertEquals(1, server.posts)
-        assertEquals(WorkOrderStatus.ERROR, server.sender().send(order().copy(vehiclePlate = "")).status)
+        assertEquals(WorkOrderStatus.ERROR, server.sender().send(order().copy(serialNumber = "")).status)
         assertEquals(1, server.posts)
     }
 
@@ -209,7 +218,7 @@ class InvoiceExchangeTest {
         val sent = WorkOrderJson.decode(savedByOldVersion(order().copy(status = WorkOrderStatus.SENT)))
         assertEquals("5814.00", sent.total.money())
         assertEquals(sent, WorkOrderJson.decode(WorkOrderJson.encode(sent)))
-        val remote = invoicePayload(order()).put("Ref_Key", id(30)).put("Number", "OLD-1").put("СуммаДокумента", 5814)
+        val remote = buildInvoicePayload(order(), serialNumberLabel = "Госномер").put("Ref_Key", id(30)).put("Number", "OLD-1").put("СуммаДокумента", 5814)
             .put("СтавкаНДС_Key", id(6)).put("СтавкаНСП_Key", id(7)).put("СтавкаНСПУслуги_Key", id(8))
         remote.getJSONArray("Товары").getJSONObject(0)
             .put("СуммаНДС", 120).put("СуммаНСП", 20).put("Всего", 1140).put("СтавкаНСП_Key", id(7))

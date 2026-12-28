@@ -39,7 +39,7 @@ class WorkOrderFlowTest {
         compose.waitForTag("catalog-detail")
         compose.waitFor(hasTestTag("catalog-detail-pick") and isEnabled())
         compose.onNodeWithTag("catalog-detail-pick").performClick()
-        compose.onNodeWithTag("invoice-vehicle").performTextReplacement("288 AR")
+        compose.onNodeWithTag("order-serial-number").performTextReplacement("288 AR")
         compose.onNodeWithTag("invoice-repair").performTextReplacement("Диагностика и ремонт трансмиссии Allison")
         compose.onNodeWithText("Добавить деталь").performScrollTo().performClick()
         compose.waitForTag("catalog-search")

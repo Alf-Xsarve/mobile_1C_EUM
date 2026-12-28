@@ -85,7 +85,7 @@ class WorkOrderEditorTest {
         compose.setContent { Editor(existing = null) }
         compose.onNodeWithTag("editor-cancel").performClick()
         compose.runOnIdle { assertEquals(1, cancelled) }
-        compose.onNodeWithTag("invoice-vehicle").performTextInput("288 AR")
+        compose.onNodeWithTag("order-serial-number").performTextInput("288 AR")
         compose.onNodeWithTag("editor-cancel").performClick()
         compose.onNodeWithText("Остаться").performClick()
         compose.runOnIdle { assertEquals(1, cancelled) }
@@ -97,12 +97,12 @@ class WorkOrderEditorTest {
     @Test fun enteredDataSurviveRecreationOfTheScreen() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { Editor(order) }
-        compose.onNodeWithTag("invoice-vehicle").performTextInput("288 AR")
+        compose.onNodeWithTag("order-serial-number").performTextInput("288 AR")
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("editor-cancel").performClick()
         compose.onNodeWithText("Остаться").performClick()
         compose.onNodeWithText("Сохранить").performClick()
-        assertEquals("288 AR", saved?.vehiclePlate)
+        assertEquals("288 AR", saved?.serialNumber)
         assertEquals(order.id, saved?.id)
     }
 

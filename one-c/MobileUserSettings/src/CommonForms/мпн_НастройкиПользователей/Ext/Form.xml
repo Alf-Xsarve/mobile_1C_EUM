@@ -400,22 +400,6 @@
 										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
 									</Events>
 								</CheckBoxField>
-								<CheckBoxField name="ВыбиратьБанковскийСчет" id="113">
-									<DataPath>ВыбиратьБанковскийСчет</DataPath>
-									<Title>
-										<v8:item>
-											<v8:lang>ru</v8:lang>
-											<v8:content>Банковский счет</v8:content>
-										</v8:item>
-									</Title>
-									<TitleLocation>Right</TitleLocation>
-									<CheckBoxType>Auto</CheckBoxType>
-									<ContextMenu name="ВыбиратьБанковскийСчетКонтекстноеМеню" id="114"/>
-									<ExtendedTooltip name="ВыбиратьБанковскийСчетРасширеннаяПодсказка" id="115"/>
-									<Events>
-										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
-									</Events>
-								</CheckBoxField>
 							</ChildItems>
 						</UsualGroup>
 						<UsualGroup name="ГруппаПоУмолчанию" id="127">
@@ -456,22 +440,24 @@
 										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
 									</Events>
 								</InputField>
-								<InputField name="БанковскийСчетПоУмолчанию" id="124">
-									<DataPath>БанковскийСчетПоУмолчанию</DataPath>
-									<Title>
-										<v8:item>
-											<v8:lang>ru</v8:lang>
-											<v8:content>Банковский счет</v8:content>
-										</v8:item>
-									</Title>
-									<ContextMenu name="БанковскийСчетПоУмолчаниюКонтекстноеМеню" id="125"/>
-									<ExtendedTooltip name="БанковскийСчетПоУмолчаниюРасширеннаяПодсказка" id="126"/>
-									<Events>
-										<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
-									</Events>
-								</InputField>
 							</ChildItems>
 						</UsualGroup>
+						<RadioButtonField name="ВыбиратьБанковскийСчет" id="113">
+							<DataPath>ВыбиратьБанковскийСчет</DataPath>
+							<Title>
+								<v8:item>
+									<v8:lang>ru</v8:lang>
+									<v8:content>Банковский счет</v8:content>
+								</v8:item>
+							</Title>
+							<TitleLocation>Top</TitleLocation>
+							<RadioButtonType>RadioButtons</RadioButtonType>
+							<ContextMenu name="ВыбиратьБанковскийСчетКонтекстноеМеню" id="114"/>
+							<ExtendedTooltip name="ВыбиратьБанковскийСчетРасширеннаяПодсказка" id="115"/>
+							<Events>
+								<Event name="OnChange">РеквизитСчетаПриИзменении</Event>
+							</Events>
+						</RadioButtonField>
 					</ChildItems>
 				</Page>
 			</ChildItems>
@@ -587,11 +573,6 @@
 		<Attribute name="СкладПоУмолчанию" id="105">
 			<Type>
 				<v8:Type>cfg:CatalogRef.Склады</v8:Type>
-			</Type>
-		</Attribute>
-		<Attribute name="БанковскийСчетПоУмолчанию" id="106">
-			<Type>
-				<v8:Type>cfg:CatalogRef.БанковскиеСчета</v8:Type>
 			</Type>
 		</Attribute>
 	</Attributes>

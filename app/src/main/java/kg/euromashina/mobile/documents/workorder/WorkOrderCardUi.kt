@@ -64,7 +64,7 @@ fun WorkOrderDialog(
 
 @Composable
 private fun OrderHeader(order: WorkOrder) = Column(verticalArrangement = Arrangement.spacedBy(Dimens.small)) {
-    Text(order.vehiclePlate.ifBlank { "Без госномера" }, style = MaterialTheme.typography.headlineMedium)
+    Text(order.serialNumber.ifBlank { "Без серийного номера" }, style = MaterialTheme.typography.headlineMedium)
     Text(order.customer.name, style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gap), verticalAlignment = Alignment.CenterVertically) {
         StatusBadge(order.status)

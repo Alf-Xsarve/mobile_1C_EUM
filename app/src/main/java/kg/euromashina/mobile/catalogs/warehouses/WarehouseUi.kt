@@ -9,5 +9,5 @@ import kg.euromashina.mobile.catalogs.WAREHOUSES_ENTITY
 @Composable
 fun WarehouseField(id: String, references: Map<String, List<CatalogItem>>, onChange: (String) -> Unit) {
     val warehouses = references[WAREHOUSES_ENTITY].orEmpty()
-    ReferenceField("Склад", id, all = warehouses, available = warehouses, "invoice-warehouse", onChange)
+    ReferenceField("Склад", id, all = warehouses, available = warehouses, "invoice-warehouse", "По умолчанию", onChange)
 }

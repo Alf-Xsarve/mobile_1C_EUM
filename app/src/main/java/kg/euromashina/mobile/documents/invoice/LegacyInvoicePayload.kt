@@ -16,7 +16,8 @@ private val HUNDRED = BigDecimal(100)
  */
 internal fun legacyPayloadForMigration(order: WorkOrder): String {
     val accounting = order.accounting
-    val payload = buildInvoicePayload(order)
+    // The comment is compared with the invoice in 1C, where version 0.7 wrote this label.
+    val payload = buildInvoicePayload(order, serialNumberLabel = "Госномер")
     val goods = addTaxes(payload.getJSONArray("Товары"), order.lines, accounting, accounting.goodsPercent, accounting.goodsTax)
     val services =
         addTaxes(payload.getJSONArray("Услуги"), order.services, accounting, accounting.servicePercent, accounting.serviceTax)

@@ -29,7 +29,7 @@ internal fun ConnectionScreen(state: AppState, onCheck: () -> Unit, onLogout: ()
         )
         Hint(
             "При закрытии заказ-наряда в 1С создаётся счёт без проведения. " +
-                "Госномер и описание ремонта сохраняются в комментарии, описание работ — в строках услуг.",
+                "Серийный номер и описание ремонта сохраняются в комментарии, описание работ — в строках услуг.",
         )
         if (state.entityNames.isNotEmpty()) {
             SectionTitle("Доступные объекты (${state.entityNames.size})")

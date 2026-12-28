@@ -36,6 +36,7 @@ class InvoiceSender(private val client: ODataClient, private val save: (WorkOrde
     fun send(order: WorkOrder): WorkOrder {
         if (order.status == WorkOrderStatus.SENT) return order
         var posted = false
+        var created = false
         var current = order
         return try {
             // An unconfirmed invoice is compared with what was really sent, not with a newly built request.
@@ -57,6 +58,7 @@ class InvoiceSender(private val client: ODataClient, private val save: (WorkOrde
                     finish(current, WorkOrderStatus.SENDING, "Отправка в 1С")
                     posted = true
                     client.createInvoice(payload)
+                    created = true
                     confirm(
                         current, client.findInvoice(invoiceMarker(order)), payload,
                         success = "Непроведённый счёт создан в 1С",
@@ -65,7 +67,8 @@ class InvoiceSender(private val client: ODataClient, private val save: (WorkOrde
                 }
             }
         } catch (error: Exception) {
-            val replyLost = posted && !(error is ODataException && error.status in REFUSALS)
+            val refused = !created && error is ODataException && error.status in REFUSALS
+            val replyLost = posted && !refused
             val status = if (order.status.unconfirmed || replyLost) WorkOrderStatus.UNCERTAIN else WorkOrderStatus.ERROR
             val message =
                 if (replyLost) "Связь прервалась или ответ неоднозначен. Нужна сверка с 1С"

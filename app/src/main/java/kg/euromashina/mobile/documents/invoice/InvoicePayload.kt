@@ -19,7 +19,7 @@ fun validateForSending(order: WorkOrder) {
     LocalDateTime.parse(order.date)
     require(ODataClient.GUID.matches(order.id)) { "Некорректный идентификатор заказ-наряда" }
     require(order.contract != null && ODataClient.GUID.matches(order.contract.id)) { "Не определён договор контрагента" }
-    require(order.vehiclePlate.isNotBlank() && order.repairDescription.isNotBlank()) { "Заполните госномер и описание ремонта" }
+    require(order.serialNumber.isNotBlank() && order.repairDescription.isNotBlank()) { "Заполните серийный номер и описание ремонта" }
     val accounting = order.accounting
     requireReference(order.customer.id, "контрагент")
     requireReference(accounting.organization, "организация")
@@ -46,7 +46,7 @@ fun invoicePayload(order: WorkOrder): JSONObject {
     return buildInvoicePayload(order)
 }
 
-internal fun buildInvoicePayload(order: WorkOrder): JSONObject {
+internal fun buildInvoicePayload(order: WorkOrder, serialNumberLabel: String = "Серийный номер"): JSONObject {
     val accounting = order.accounting
     return JSONObject()
         .put("Date", order.closedAt.ifBlank { order.date })
@@ -68,14 +68,14 @@ internal fun buildInvoicePayload(order: WorkOrder): JSONObject {
         .put("ВыводитьДоговорВПФ", true)
         .put("ВыводитьКомментарийВПФ", true)
         .put("ТочностьЦены", 2)
-        .put("Комментарий", invoiceComment(order))
+        .put("Комментарий", invoiceComment(order, serialNumberLabel))
         .put("СуммаДокумента", order.subtotal)
         .put("Товары", rows(order.lines) { })
         .put("Услуги", rows(order.services) { put("ДополнительныеСведения", serviceDetails(order, it)) })
 }
 
-private fun invoiceComment(order: WorkOrder): String =
-    listOf(invoiceMarker(order), "Госномер: ${order.vehiclePlate}", order.repairDescription, order.comment)
+private fun invoiceComment(order: WorkOrder, serialNumberLabel: String): String =
+    listOf(invoiceMarker(order), "$serialNumberLabel: ${order.serialNumber}", order.repairDescription, order.comment)
         .filter { it.isNotBlank() }
         .joinToString("\n")
 
@@ -99,5 +99,5 @@ private fun row(number: Int, line: WorkOrderLine) = JSONObject()
 private fun serviceDetails(order: WorkOrder, line: WorkOrderLine): String {
     val work = line.workDescription.ifBlank { line.item.name }
     val hours = if (line.hourly) "${line.quantity.toPlainString()} ч × ${line.price.money()} KGS/ч" else ""
-    return listOf(order.vehiclePlate, work, hours).filter { it.isNotBlank() }.joinToString("; ")
+    return listOf(order.serialNumber, work, hours).filter { it.isNotBlank() }.joinToString("; ")
 }

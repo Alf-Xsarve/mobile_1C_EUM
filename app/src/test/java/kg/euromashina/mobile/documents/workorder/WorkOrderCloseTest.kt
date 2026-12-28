@@ -133,7 +133,7 @@ class WorkOrderCloseTest {
             date = "2026-01-10T00:00:00",
             customer = model.state.value.customers.single(),
             lines = listOf(WorkOrderLine(model.state.value.products.single(), BigDecimal.ONE, BigDecimal("150.00"))),
-            vehiclePlate = "288 AR",
+            serialNumber = "288 AR",
             repairDescription = "Ремонт",
         )
         model.saveOrder(order) {}

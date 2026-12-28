@@ -12,9 +12,9 @@ private fun organizationAccounts(accounts: List<CatalogItem>, organization: Stri
         (organization.isBlank() || it.attribute("Owner").equals(organization, ignoreCase = true))
 }
 
-/** Shown only when 1C lets the user choose. An untouched field gets its default value from 1C. */
+/** Shown only when 1C lets the user choose. An untouched field means the main account of the organisation. */
 @Composable
 fun BankAccountField(id: String, organization: String, references: Map<String, List<CatalogItem>>, onChange: (String) -> Unit) {
     val accounts = references[BANK_ACCOUNTS_ENTITY].orEmpty()
-    ReferenceField("Банковский счёт", id, accounts, organizationAccounts(accounts, organization), "invoice-bank", onChange)
+    ReferenceField("Банковский счёт", id, accounts, organizationAccounts(accounts, organization), "invoice-bank", "Основной", onChange)
 }

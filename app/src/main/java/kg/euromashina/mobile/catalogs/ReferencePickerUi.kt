@@ -21,21 +21,22 @@ fun ReferenceField(
     all: List<CatalogItem>,
     available: List<CatalogItem>,
     tag: String,
+    emptyLabel: String,
     onChange: (String) -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
     val name =
-        if (id.isBlank()) "По умолчанию"
+        if (id.isBlank()) emptyLabel
         else all.firstOrNull { it.id == id }?.name ?: "Недоступен, выберите другой"
     PickerField(label, name, { choosing = true }, Modifier.testTag(tag))
-    if (choosing) ReferencePicker(label, available, onDismiss = { choosing = false }) { selected ->
+    if (choosing) ReferencePicker(label, emptyLabel, available, onDismiss = { choosing = false }) { selected ->
         onChange(selected?.id.orEmpty())
         choosing = false
     }
 }
 
 @Composable
-private fun ReferencePicker(title: String, rows: List<CatalogItem>, onDismiss: () -> Unit, onPick: (CatalogItem?) -> Unit) {
+private fun ReferencePicker(title: String, emptyLabel: String, rows: List<CatalogItem>, onDismiss: () -> Unit, onPick: (CatalogItem?) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val found = rows.filter { it.name.contains(query, ignoreCase = true) || it.code.contains(query, ignoreCase = true) }
     FullScreenDialog(title, onDismiss) {
@@ -46,7 +47,7 @@ private fun ReferencePicker(title: String, rows: List<CatalogItem>, onDismiss: (
             Modifier.padding(horizontal = Dimens.screen, vertical = Dimens.small),
         )
         LazyColumn(Modifier.weight(1f)) {
-            item { ReferenceRow("По умолчанию") { onPick(null) } }
+            item { ReferenceRow(emptyLabel) { onPick(null) } }
             items(found, key = { it.id }) { row -> ReferenceRow(row.name) { onPick(row) } }
             if (found.isEmpty()) item {
                 if (rows.isEmpty()) {

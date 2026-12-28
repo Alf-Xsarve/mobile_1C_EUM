@@ -47,7 +47,7 @@ data class WorkOrder(
     val message: String = "",
     val services: List<WorkOrderLine> = emptyList(),
     val contract: CatalogItem? = null,
-    val vehiclePlate: String = "",
+    val serialNumber: String = "",
     val repairDescription: String = "",
     val accounting: InvoiceAccounting = InvoiceAccounting(),
     val remoteNumber: String = "",
@@ -64,7 +64,7 @@ data class WorkOrder(
 
     fun validateForClosing() {
         validate()
-        require(vehiclePlate.isNotBlank() && repairDescription.isNotBlank()) { "Заполните госномер и описание ремонта" }
+        require(serialNumber.isNotBlank() && repairDescription.isNotBlank()) { "Заполните серийный номер и описание ремонта" }
     }
 
     fun validate() {

@@ -27,7 +27,7 @@ class WorkOrderDraft(private val initial: WorkOrder) {
     var contract by mutableStateOf(initial.contract)
         private set
     var accounting by mutableStateOf(initial.accounting)
-    var vehiclePlate by mutableStateOf(initial.vehiclePlate)
+    var serialNumber by mutableStateOf(initial.serialNumber)
     var repairDescription by mutableStateOf(initial.repairDescription)
     var date by mutableStateOf(initial.date.take(10))
     var comment by mutableStateOf(initial.comment)
@@ -75,7 +75,7 @@ class WorkOrderDraft(private val initial: WorkOrder) {
         customer = customer ?: CatalogItem("", ""),
         contract = contract,
         accounting = accounting,
-        vehiclePlate = vehiclePlate.trim(),
+        serialNumber = serialNumber.trim(),
         repairDescription = repairDescription.trim(),
         date = "${date}T00:00:00",
         comment = comment,
