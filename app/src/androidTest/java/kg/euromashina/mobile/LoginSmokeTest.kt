@@ -1,11 +1,12 @@
 package kg.euromashina.mobile
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kg.euromashina.mobile.common.connection.isProgrammerName
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -21,7 +22,7 @@ class LoginSmokeTest {
         compose.onNodeWithText("Учебный режим").assertIsDisplayed()
         compose.onNodeWithText("Выйти").performClick()
         compose.onNodeWithText("Вход в 1С").assertIsDisplayed()
-        compose.onNodeWithText("Заказ-наряды").assertDoesNotExist()
+        compose.onNodeWithText("Заказы").assertDoesNotExist()
     }
 
     /** Credentials are supplied at runtime, never compiled into either APK. */
@@ -34,7 +35,7 @@ class LoginSmokeTest {
         compose.onNode(hasSetTextAction() and hasText("Логин 1С")).performTextReplacement(username)
         compose.onNode(hasSetTextAction() and hasText("Пароль 1С")).performTextReplacement(password)
         if (arguments.containsKey("loginServer")) {
-            assumeTrue("Server override requires Programmer", kg.euromashina.mobile.data.isProgrammerName(username))
+            assumeTrue("Server override requires Programmer", isProgrammerName(username))
             compose.onNodeWithText("Настроить адрес базы").performClick()
             compose.waitUntil(90_000) { compose.onAllNodesWithText("Адрес базы").fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasSetTextAction() and hasText("Адрес базы")).performTextReplacement(server)
@@ -42,7 +43,7 @@ class LoginSmokeTest {
         compose.onNodeWithText("Войти с паролем", substring = false).performClick()
         compose.waitUntil(90_000) { compose.onAllNodesWithText("Выйти").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(username).assertIsDisplayed()
-        if (kg.euromashina.mobile.data.isProgrammerName(username)) {
+        if (isProgrammerName(username)) {
             compose.onNodeWithText("Подключение").performClick()
             compose.onNodeWithText("Пользователь: $username").assertIsDisplayed()
         } else compose.onNodeWithText("Подключение").assertDoesNotExist()

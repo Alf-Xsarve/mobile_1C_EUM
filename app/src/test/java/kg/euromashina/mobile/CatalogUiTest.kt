@@ -1,20 +1,29 @@
 package kg.euromashina.mobile
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.getOrNull
-import kg.euromashina.mobile.data.*
-import kg.euromashina.mobile.ui.CatalogBrowser
-import kg.euromashina.mobile.ui.RepairInvoiceEditor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import java.io.File
+import kg.euromashina.mobile.catalogs.CatalogBrowser
+import kg.euromashina.mobile.catalogs.CatalogItem
+import kg.euromashina.mobile.catalogs.CatalogKind
+import kg.euromashina.mobile.catalogs.DemoCatalogs
+import kg.euromashina.mobile.catalogs.contracts.ContractState
+import kg.euromashina.mobile.catalogs.contracts.contracts
+import kg.euromashina.mobile.catalogs.mobileusersettings.InvoiceFields
+import kg.euromashina.mobile.common.connection.AccountIdentity
+import kg.euromashina.mobile.documents.workorder.WorkOrder
+import kg.euromashina.mobile.documents.workorder.WorkOrderEditor
+import kg.euromashina.mobile.documents.workorder.WorkOrderLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,7 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -230,13 +238,13 @@ class InvoiceFieldChoiceTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun permittedFieldsAreShownAndContractFollowsTheCustomer() {
-        var saved: Invoice? = null
+        var saved: WorkOrder? = null
         var state by mutableStateOf(AppState(customers = DemoCatalogs.customers.filter { !it.isFolder }.map { it.copy(parentId = "") }, products = DemoCatalogs.products,
             references = DemoCatalogs.references, invoiceFields = InvoiceFields(contract = true, warehouse = true, bank = true)))
-        val order = Invoice(customer = DemoCatalogs.customers.first { it.id == "demo-customer-1" },
-            lines = listOf(InvoiceLine(DemoCatalogs.products.first { it.id == "demo-product-1" }, java.math.BigDecimal.ONE, java.math.BigDecimal.TEN)))
+        val order = WorkOrder(customer = DemoCatalogs.customers.first { it.id == "demo-customer-1" },
+            lines = listOf(WorkOrderLine(DemoCatalogs.products.first { it.id == "demo-product-1" }, java.math.BigDecimal.ONE, java.math.BigDecimal.TEN)))
         compose.setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) {
-            RepairInvoiceEditor(state, order, onLoadContracts = { state = state.copy(contracts = ContractState(it.id, DemoCatalogs.contracts(it.id))) },
+            WorkOrderEditor(state, order, onLoadContracts = { state = state.copy(contracts = ContractState(it.id, DemoCatalogs.contracts(it.id))) },
                 onInspect = { _, _, _ -> }, onCancel = {}, onSave = { saved = it })
         } } }
         compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор: по умолчанию").performClick()

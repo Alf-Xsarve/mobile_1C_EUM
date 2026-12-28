@@ -5,28 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
-import kg.euromashina.mobile.data.*
-import kg.euromashina.mobile.ui.*
+import kg.euromashina.mobile.common.connection.LoginScreen
+import kg.euromashina.mobile.common.connection.QrServerDialog
+import kg.euromashina.mobile.common.connection.loginScanOptions
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,137 +39,5 @@ private fun EuroApp(model: AppViewModel = viewModel()) {
     state.message?.let { message ->
         AlertDialog(onDismissRequest = model::dismissMessage, title = { Text("Евромашин") }, text = { Text(message) },
             confirmButton = { TextButton(onClick = model::dismissMessage) { Text("Понятно") } })
-    }
-}
-
-private fun loginScanOptions() = ScanOptions()
-    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-    .setPrompt("Наведите камеру на QR-код для входа")
-    .setBeepEnabled(false)
-    .setOrientationLocked(false)
-    .addExtra(Intents.Scan.CHARACTER_SET, "UTF-8")
-    // The library reads the message only together with this flag.
-    .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, true)
-    .addExtra(Intents.Scan.MISSING_CAMERA_PERMISSION_DIALOG_MESSAGE, "Для входа по QR-коду разрешите приложению доступ к камере в настройках телефона.")
-
-@Composable
-internal fun QrServerDialog(qr: QrLogin, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(onDismissRequest = onCancel, title = { Text("Войти на этот сервер?") },
-        text = { Text("Сервер: ${qr.server}\nЛогин: ${qr.settings.username}\n\nПродолжайте, если QR-код выдал ваш администратор.") },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Войти") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Отмена") } })
-}
-
-@Composable
-internal fun LoginScreen(state: AppState, onLogin: (String, String, String) -> Unit, onDemo: () -> Unit,
-    onAuthorizeSettings: (String, String) -> Unit, onLockSettings: () -> Unit, onScanQr: () -> Unit = {}) {
-    var url by rememberSaveable { mutableStateOf(state.settings.url) }
-    var username by rememberSaveable { mutableStateOf(state.settings.username) }
-    var password by remember { mutableStateOf("") }
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().imePadding().padding(24.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Spacer(Modifier.height(32.dp))
-            Text("Евромашин", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text("Вход в 1С", style = MaterialTheme.typography.titleLarge)
-            Button(onClick = onScanQr, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("scan-qr")) { Text("Войти по QR-коду") }
-            Text("Или введите логин и пароль от базы 1С.")
-            if (state.connectionEditorAuthorized && isProgrammerName(username)) OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Адрес базы") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = username, onValueChange = { username = it; url = state.settings.url; onLockSettings() }, label = { Text("Логин 1С") },
-                singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Пароль 1С") },
-                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            if (isProgrammerName(username) && !state.connectionEditorAuthorized) TextButton(
-                onClick = { onAuthorizeSettings(username, password) }, enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth()) { Text("Настроить адрес базы") }
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Button(onClick = { val secret = password; password = ""; onLogin(if (state.connectionEditorAuthorized && isProgrammerName(username)) url else state.settings.url, username, secret) },
-                enabled = !state.busy && url.isNotBlank() && username.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Войти с паролем") }
-            Text("Пароль действует до выхода или закрытия приложения и не сохраняется на устройстве.", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDemo, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Посмотреть учебный режим") }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun WorkspaceScreen(state: AppState, model: AppViewModel) {
-    val tabState = rememberSaveableStateHolder()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(state.canManageConnection) { if (!state.canManageConnection && tab == 3) tab = 0 }
-    var editing by remember { mutableStateOf<Invoice?>(null) }
-    var creating by rememberSaveable { mutableStateOf(false) }
-    var detail by remember { mutableStateOf<Invoice?>(null) }
-    var cardPick by remember { mutableStateOf<((CatalogItem) -> Unit)?>(null) }
-    val inspect: (CatalogKind, CatalogItem, ((CatalogItem) -> Unit)?) -> Unit = { kind, item, pick ->
-        cardPick = pick
-        model.openCatalogDetail(kind, item)
-    }
-    Scaffold(
-        topBar = { TopAppBar(title = { Column {
-            Text("Евромашин", fontWeight = FontWeight.Bold, fontSize = if (tab == 1 && !creating) 16.sp else 20.sp)
-            if (tab != 1 || creating) Text(if (state.demoMode) "Учебный режим" else state.account?.username.orEmpty(), style = MaterialTheme.typography.labelSmall)
-        } }, expandedHeight = if (tab == 1 && !creating) 48.dp else 64.dp,
-            actions = { TextButton(onClick = model::logout, enabled = !state.busy) { Text("Выйти", fontSize = 13.sp) } }) },
-        bottomBar = {
-            if (!creating) NavigationBar(modifier = Modifier.navigationBarsPadding().height(64.dp), windowInsets = WindowInsets(0, 0, 0, 0)) {
-                (listOf("Заказы", "Справочники", "Загрузка") + if (state.canManageConnection) listOf("Подключение") else emptyList()).forEachIndexed { index, label ->
-                    NavigationBarItem(selected = tab == index, onClick = { tab = index },
-                        icon = { Text(listOf("▤", "≡", "↓", "⚙")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 11.sp, maxLines = 1) })
-                }
-            }
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (state.busy && tab != 2) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (creating) {
-                key(editing?.id ?: "new") {
-                    RepairInvoiceEditor(state, editing, model::loadContracts, inspect,
-                        onCancel = { creating = false; editing = null }, onSave = { invoice ->
-                            model.saveInvoice(invoice) { creating = false; editing = null }
-                        })
-                }
-            } else tabState.SaveableStateProvider(tab) {
-                when (tab) {
-                    0 -> WorkOrdersScreen(state, onCreate = { editing = null; creating = true }) { detail = it }
-                    1 -> CatalogScreen(state) { kind, item -> inspect(kind, item, null) }
-                    2 -> CatalogLoadingScreen(state, model::syncCatalogs) { tab = 1 }
-                    3 -> if (state.canManageConnection) ConnectionScreen(state, model::checkConnection, model::logout)
-                }
-            }
-        }
-    }
-    detail?.let { opened ->
-        WorkOrderDialog(state.invoices.firstOrNull { it.id == opened.id } ?: opened, state.invoiceFields, busy = state.busy, demo = state.demoMode,
-            onDismiss = { detail = null }, onEdit = { editing = it; creating = true; detail = null },
-            onClose = { model.closeOrder(it.id) }, onPdf = { model.openInvoicePdf(it.id) })
-    }
-    state.invoicePdf?.let { pdf -> InvoicePdfDialog(pdf, state.busy, onRefresh = { model.openInvoicePdf(pdf.orderId, refresh = true) }, onDismiss = model::closeInvoicePdf) }
-    state.catalogDetail?.let { card ->
-        CatalogDetailDialog(card, onDismiss = { model.closeCatalogDetail(); cardPick = null },
-            onRefresh = { model.openCatalogDetail(card.kind, card.item) }, onPick = cardPick?.let { pick ->
-                { item -> pick(item); model.closeCatalogDetail(); cardPick = null }
-            })
-    }
-}
-
-@Composable
-private fun ConnectionScreen(state: AppState, onCheck: () -> Unit, onLogout: () -> Unit) {
-    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Подключение к 1С", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(if (state.demoMode) "Учебный режим · подключение к 1С не выполнялось" else "Пользователь: ${state.account?.username}")
-        if (!state.demoMode) Text(state.account?.publication.orEmpty(), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onCheck, enabled = !state.busy && !state.demoMode,
-            modifier = Modifier.fillMaxWidth()) { Text("Проверить OData") }
-        TextButton(onClick = onLogout, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(if (state.demoMode) "Войти в 1С" else "Сменить пользователя или сервер") }
-        Text("Запросы выполняются под текущим пользователем 1С. Заказ-наряды и справочники разделены по учётным записям и базам.", style = MaterialTheme.typography.bodySmall)
-        Text("При закрытии заказ-наряда в 1С создаётся счёт без проведения. Госномер и описание ремонта сохраняются в комментарии, описание работ — в строках услуг.", style = MaterialTheme.typography.bodyMedium)
-        if (state.entityNames.isNotEmpty()) {
-            Text("Доступные объекты (${state.entityNames.size})", fontWeight = FontWeight.Bold)
-            state.entityNames.take(40).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (state.entityNames.size > 40) Text("И ещё ${state.entityNames.size - 40}")
-        }
     }
 }
