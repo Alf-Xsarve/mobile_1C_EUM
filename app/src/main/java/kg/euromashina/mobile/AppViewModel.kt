@@ -278,7 +278,8 @@ class AppViewModel @JvmOverloads constructor(application: Application,
         val file = withContext(Dispatchers.IO) {
             val folder = File(getApplication<Application>().filesDir, "invoices/${active.identity.databaseName.removeSuffix(".db")}/${invoice.id}")
             // A new name for every copy: the preview must not keep showing a replaced file.
-            val saved = folder.listFiles { entry -> entry.extension == "pdf" }?.maxByOrNull { it.lastModified() }
+            val copies = folder.listFiles { entry -> entry.extension == "pdf" }.orEmpty()
+            val saved = copies.maxByOrNull { it.lastModified() }
             if (saved != null && !refresh) saved else {
                 val bytes = active.invoicePdf(invoice.remoteId)
                 check(folder.isDirectory || folder.mkdirs()) { "Не удалось сохранить PDF на телефоне" }
@@ -286,7 +287,7 @@ class AppViewModel @JvmOverloads constructor(application: Application,
                 val part = File(folder, "download.part").apply { writeBytes(bytes) }
                 val target = File(folder, "Счет_${number}_${System.currentTimeMillis()}.pdf")
                 check(part.renameTo(target)) { "Не удалось сохранить PDF на телефоне" }
-                folder.listFiles { entry -> entry.extension == "pdf" && entry != target }?.forEach { it.delete() }
+                copies.filter { it != target }.forEach { it.delete() }
                 target
             }
         }

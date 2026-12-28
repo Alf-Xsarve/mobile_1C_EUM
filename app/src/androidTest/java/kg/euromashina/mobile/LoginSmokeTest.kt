@@ -21,7 +21,7 @@ class LoginSmokeTest {
         compose.onNodeWithText("Учебный режим").assertIsDisplayed()
         compose.onNodeWithText("Выйти").performClick()
         compose.onNodeWithText("Вход в 1С").assertIsDisplayed()
-        compose.onNodeWithText("Счета на оплату").assertDoesNotExist()
+        compose.onNodeWithText("Заказ-наряды").assertDoesNotExist()
     }
 
     /** Credentials are supplied at runtime, never compiled into either APK. */

@@ -35,7 +35,7 @@ class PersonalSyncTest {
                 auth==null->ODataResponse(401,"")
                 uri.path.endsWith("\$metadata")->ODataResponse(200,metadata)
                 uri.path.endsWith("/hs/mobile-settings/settings")->if(mode.get()==2) ODataResponse(403,"") else ODataResponse(200,
-                    """{"schemaVersion":3,"settingsId":"$setting","productGroups":${if(mode.get()==0) "[\"$group\"]" else "[]"},"customerGroups":${if(mode.get()==0) "[\"$group\"]" else "[]"}}""")
+                    """{"invoiceFields":{"contract":false,"warehouse":false,"bank":false,"organization":""},"schemaVersion":3,"settingsId":"$setting","productGroups":${if(mode.get()==0) "[\"$group\"]" else "[]"},"customerGroups":${if(mode.get()==0) "[\"$group\"]" else "[]"}}""")
                 uri.rawQuery.orEmpty().contains("top=0")->ODataResponse(200,"""{"value":[]}""")
                 uri.path.endsWith("Catalog_Номенклатура")->ODataResponse(200,"""{"value":[{"Ref_Key":"$product","Parent_Key":"$group","Description":"Новая услуга вне старой папки","Услуга":true}]}""")
                 uri.path.endsWith("Catalog_Контрагенты")->ODataResponse(200,"""{"value":[{"Ref_Key":"$customer","Parent_Key":"$group","Description":"Ручной контрагент"}]}""")
@@ -83,7 +83,7 @@ class PersonalSyncTest {
             when {
                 uri.path.endsWith("\$metadata")->ODataResponse(200,metadata)
                 auth==null->ODataResponse(401,"")
-                uri.path.endsWith("/hs/mobile-settings/settings")->ODataResponse(200,"""{"schemaVersion":3,"settingsId":"$setting","productGroups":["$group"],"customerGroups":[]}""")
+                uri.path.endsWith("/hs/mobile-settings/settings")->ODataResponse(200,"""{"invoiceFields":{"contract":false,"warehouse":false,"bank":false,"organization":""},"schemaVersion":3,"settingsId":"$setting","productGroups":["$group"],"customerGroups":[]}""")
                 uri.rawQuery.orEmpty().contains("top=0")->ODataResponse(200,"""{"value":[]}""")
                 else->ODataResponse(500,"")
             }

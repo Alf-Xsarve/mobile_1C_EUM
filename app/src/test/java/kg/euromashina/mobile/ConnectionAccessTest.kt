@@ -77,7 +77,7 @@ class ConnectionAccessTest {
                 when {
                     uri.path.endsWith("\$metadata") -> ODataResponse(200, metadata)
                     auth == null -> ODataResponse(401, "")
-                    uri.path.endsWith("/hs/mobile-settings/settings") -> ODataResponse(200, """{"schemaVersion":3,"settingsId":"30000000-0000-0000-0000-000000000099","productGroups":[],"customerGroups":[]}""")
+                    uri.path.endsWith("/hs/mobile-settings/settings") -> ODataResponse(200, """{"invoiceFields":{"contract":false,"warehouse":false,"bank":false,"organization":""},"schemaVersion":3,"settingsId":"30000000-0000-0000-0000-000000000099","productGroups":[],"customerGroups":[]}""")
                     else -> ODataResponse(200, """{"value":[]}""")
                 }
             })

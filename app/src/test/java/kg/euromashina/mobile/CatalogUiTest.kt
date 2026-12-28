@@ -11,6 +11,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.getOrNull
 import kg.euromashina.mobile.data.*
 import kg.euromashina.mobile.ui.CatalogBrowser
+import kg.euromashina.mobile.ui.RepairInvoiceEditor
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,7 +35,7 @@ class CatalogFlowTest {
     private fun demo() {
         compose.runOnIdle { compose.activity.deleteDatabase("demo-local.db") }
         compose.onNodeWithText("Посмотреть учебный режим").performClick()
-        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Создать счёт") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Создать заказ-наряд") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun browseFoldersSearchAllGroupsAndOpenRichCard() {
@@ -45,7 +49,7 @@ class CatalogFlowTest {
         screenshot("catalog-folders.png")
         compose.onNodeWithTag("catalog-item-demo-filters").performClick()
         awaitTag("catalog-item-demo-product-1")
-        compose.onNodeWithText("Счета", substring = false).performClick()
+        compose.onNodeWithText("Заказы", substring = false).performClick()
         compose.onNodeWithText("Справочники", substring = false).performClick()
         awaitTag("catalog-item-demo-product-1")
         compose.onNodeWithTag("catalog-root").assertDoesNotExist()
@@ -78,11 +82,10 @@ class CatalogFlowTest {
 
     @Test fun createInvoiceUsingFolderPickerAndSelectionFromCard() {
         demo()
-        compose.onNodeWithText("Создать счёт").performClick()
-        compose.onNodeWithText("Реквизиты 1С").performScrollTo().performClick()
+        compose.onNodeWithText("Создать заказ-наряд").performClick()
+        for (tag in listOf("invoice-contract", "invoice-warehouse", "invoice-bank")) compose.onNodeWithTag(tag).assertDoesNotExist()
         compose.onNodeWithText("НДС",substring=true).assertDoesNotExist()
         compose.onNodeWithText("НСП",substring=true).assertDoesNotExist()
-        compose.onNodeWithText("Скрыть реквизиты 1С").performScrollTo().performClick()
         compose.onNodeWithText("Выбрать контрагента").performScrollTo()
         compose.onNodeWithText("Выбрать контрагента").performClick()
         awaitTag("catalog-item-demo-buyers")
@@ -93,11 +96,6 @@ class CatalogFlowTest {
         awaitTag("catalog-detail")
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("catalog-detail-pick") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("catalog-detail-pick").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("invoice-contract") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("invoice-contract").performClick()
-        awaitTag("contract-item-demo-contract-demo-customer-1-1")
-        screenshot("invoice-contracts.png", dialog = true)
-        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").performClick()
         compose.onNodeWithTag("invoice-vehicle").performTextReplacement("288 AR")
         compose.onNodeWithTag("invoice-repair").performTextReplacement("Диагностика и ремонт трансмиссии Allison")
         compose.onNodeWithText("Добавить деталь").performScrollTo().performClick()
@@ -130,42 +128,16 @@ class CatalogFlowTest {
         compose.onNodeWithText("НСП",substring=true).assertDoesNotExist()
         compose.onNodeWithText("Итого: 600.25 KGS").performScrollTo().assertIsDisplayed()
         screenshot("invoice-sections.png")
-        compose.onNodeWithText("Сохранить черновик").performScrollTo().performClick()
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Счета на оплату").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Сохранить").performScrollTo().performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Заказ-наряды").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Учебный покупатель").assertIsDisplayed()
         compose.onNodeWithText("600.25").assertIsDisplayed()
         compose.onNodeWithText("Учебный покупатель").performClick()
-        compose.onNodeWithText("Договор: Основной договор · учебный").assertIsDisplayed()
+        compose.onNodeWithText("Договор", substring = true).assertDoesNotExist()
+        screenshot("work-order-card.png", dialog = true)
         compose.onNodeWithText("Детали для ремонта").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Услуги", substring = false).assertIsDisplayed()
-    }
-
-    @Test fun changingCustomerClearsContractAndLoadsOnlyNewOwnersContracts() {
-        demo()
-        compose.onNodeWithText("Создать счёт").performClick()
-        compose.onNodeWithTag("invoice-contract").assertIsNotEnabled()
-        compose.onNodeWithText("Выбрать контрагента").performClick()
-        awaitTag("catalog-item-demo-buyers")
-        compose.onNodeWithTag("catalog-item-demo-buyers").performClick()
-        awaitTag("catalog-item-demo-customer-1")
-        compose.onNodeWithTag("catalog-item-demo-customer-1").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("invoice-contract") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("invoice-contract").performClick()
-        awaitTag("contract-item-demo-contract-demo-customer-1-1")
-        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").performClick()
-        compose.onNodeWithText("Учебный покупатель", substring = false).performClick()
-        awaitTag("catalog-item-demo-buyers")
-        compose.onNodeWithTag("catalog-item-demo-buyers").performClick()
-        awaitTag("catalog-item-demo-customer-2")
-        compose.onNodeWithTag("catalog-item-demo-customer-2").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("invoice-contract") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Договор: Основной договор · учебный").assertDoesNotExist()
-        compose.onNodeWithTag("invoice-contract").performClick()
-        awaitTag("contract-item-demo-contract-demo-customer-2-1")
-        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").assertDoesNotExist()
-        compose.onNodeWithTag("contract-search").performTextReplacement("02")
-        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-2-1").assertDoesNotExist()
-        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-2-2").assertIsDisplayed()
+        compose.onNodeWithTag("order-close").performScrollTo().assertIsNotEnabled()
     }
 
     private fun screenshot(name: String, dialog: Boolean = false) {
@@ -249,5 +221,38 @@ class CatalogPagingUiTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("catalog-item-row-120").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("catalog-item-row-120").performClick()
         compose.runOnIdle { assertEquals("row-120", selected?.id) }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+class InvoiceFieldChoiceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun permittedFieldsAreShownAndContractFollowsTheCustomer() {
+        var saved: Invoice? = null
+        var state by mutableStateOf(AppState(customers = DemoCatalogs.customers.filter { !it.isFolder }.map { it.copy(parentId = "") }, products = DemoCatalogs.products,
+            references = DemoCatalogs.references, invoiceFields = InvoiceFields(contract = true, warehouse = true, bank = true)))
+        val order = Invoice(customer = DemoCatalogs.customers.first { it.id == "demo-customer-1" },
+            lines = listOf(InvoiceLine(DemoCatalogs.products.first { it.id == "demo-product-1" }, java.math.BigDecimal.ONE, java.math.BigDecimal.TEN)))
+        compose.setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) {
+            RepairInvoiceEditor(state, order, onLoadContracts = { state = state.copy(contracts = ContractState(it.id, DemoCatalogs.contracts(it.id))) },
+                onInspect = { _, _, _ -> }, onCancel = {}, onSave = { saved = it })
+        } } }
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор: по умолчанию").performClick()
+        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").performClick()
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор: Основной договор · учебный")
+        compose.onNodeWithTag("invoice-bank").performScrollTo().performClick()
+        compose.onNodeWithText("Учебный счёт").performClick()
+        compose.onNodeWithTag("invoice-bank").assertTextEquals("Банковский счёт: Учебный счёт")
+        compose.onNodeWithText("Учебный покупатель", substring = false).performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("catalog-item-demo-customer-2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("catalog-item-demo-customer-2").performClick()
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор: по умолчанию").performClick()
+        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").assertDoesNotExist()
+        compose.onNodeWithTag("contract-item-demo-contract-demo-customer-2-2").performClick()
+        compose.onNodeWithText("Сохранить", substring = false).performScrollTo().performClick()
+        assertEquals("demo-contract-demo-customer-2-2", saved?.contract?.id)
+        assertEquals("", saved?.accounting?.bank)
     }
 }

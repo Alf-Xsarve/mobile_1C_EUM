@@ -9,7 +9,7 @@ class MobileCatalogSettingsTest {
     private val id = "30000000-0000-0000-0000-000000000001"
     private val other = "30000000-0000-0000-0000-000000000002"
     private val schema = ODataSchema.parse(javaClass.getResourceAsStream("/fixtures/em-metadata.xml")!!.bufferedReader().readText())
-    private fun payload(version: Int = 3) = """{"schemaVersion":$version,"settingsId":"$other","productGroups":["$id"],"customerGroups":[]}"""
+    private fun payload(version: Int = 3) = """{"invoiceFields":{"contract":false,"warehouse":false,"bank":false,"organization":""},"schemaVersion":$version,"settingsId":"$other","productGroups":["$id"],"customerGroups":[]}"""
 
     @Test fun serviceUsesSamePublicationAndSessionCredentials() {
         val calls = mutableListOf<Pair<String,String?>>()
