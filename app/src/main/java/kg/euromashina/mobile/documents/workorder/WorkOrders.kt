@@ -37,7 +37,7 @@ class WorkOrders(private val session: AppSession, private val invoicePdfs: Invoi
         val result = withContext(Dispatchers.IO) {
             val ready = if (order.status in setOf(WorkOrderStatus.SENDING, WorkOrderStatus.UNCERTAIN)) order else try {
                 val currency = database.references()["Catalog_Валюты"].orEmpty().firstOrNull { it.code == "417" }?.id
-                completeWorkOrder(active, order, fields, checkNotNull(currency) { "Не загружена валюта KGS (417). Обновите справочники на вкладке «Загрузка»" })
+                completeWorkOrder(active, order, fields, checkNotNull(currency) { "Из 1С не загружена валюта «сом» (код 417). Обновите справочники на вкладке «Загрузка»" })
             } catch (error: Exception) {
                 if (error !is CancellationException) store(order.copy(status = WorkOrderStatus.ERROR, message = readableError(error)))
                 throw error

@@ -23,18 +23,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import kg.euromashina.mobile.R
+import kg.euromashina.mobile.common.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,7 +53,6 @@ private fun renderPages(file: File): List<Bitmap> = ParcelFileDescriptor.open(fi
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InvoicePdfDialog(pdf: InvoicePdf, busy: Boolean, onRefresh: () -> Unit, onDismiss: () -> Unit) {
     val activity = LocalActivity.current
@@ -68,22 +64,19 @@ fun InvoicePdfDialog(pdf: InvoicePdf, busy: Boolean, onRefresh: () -> Unit, onDi
             emptyList()
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().testTag("invoice-pdf")) {
-            Column(Modifier.safeDrawingPadding().fillMaxSize()) {
-                TopAppBar(title = { Text("Счёт № ${pdf.number}", fontSize = 16.sp) }, expandedHeight = 48.dp,
-                    actions = { TextButton(onClick = onDismiss) { Text("Закрыть") } })
-                if (pages == null || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().background(Color(0xFFE6E6E6)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(pages.orEmpty()) { page -> Image(page.asImageBitmap(), "Страница счёта", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
-                }
-                Button(onClick = { activity?.let { printPdf(it, pdf) } }, enabled = !busy && activity != null, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("invoice-print")) { Text("Печать") }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { activity?.let { if (!sendPdf(it, pdf.file)) error = "На телефоне нет приложения для отправки PDF" } }, enabled = !busy) { Text("Отправить") }
-                    TextButton(onClick = onRefresh, enabled = !busy) { Text("Обновить из 1С") }
-                }
-            }
+    FullScreenDialog("Счёт № ${pdf.number}", onDismiss, Modifier.testTag("invoice-pdf"), actions = {
+        TextButton(onClick = onRefresh, enabled = !busy) { Text("Обновить") }
+    }) {
+        if (pages == null || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { ErrorNote(it, Modifier.padding(Dimens.gap)) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHighest), contentPadding = PaddingValues(Dimens.small),
+            verticalArrangement = Arrangement.spacedBy(Dimens.small)) {
+            items(pages.orEmpty()) { page -> Image(page.asImageBitmap(), "Страница счёта", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
+        }
+        BottomPanel {
+            MainButton("Печать", { activity?.let { printPdf(it, pdf) } }, Modifier.fillMaxWidth().testTag("invoice-print"), !busy && activity != null, R.drawable.ic_print)
+            SecondButton("Отправить", { activity?.let { if (!sendPdf(it, pdf.file)) error = "На телефоне нет приложения для отправки PDF" } },
+                Modifier.fillMaxWidth(), !busy, R.drawable.ic_share)
         }
     }
 }

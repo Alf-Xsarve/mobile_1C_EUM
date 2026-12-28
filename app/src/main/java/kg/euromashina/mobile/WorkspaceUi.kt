@@ -6,15 +6,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kg.euromashina.mobile.catalogs.CatalogDetailDialog
 import kg.euromashina.mobile.catalogs.CatalogItem
 import kg.euromashina.mobile.catalogs.CatalogKind
 import kg.euromashina.mobile.catalogs.CatalogLoadingScreen
 import kg.euromashina.mobile.catalogs.CatalogScreen
 import kg.euromashina.mobile.common.connection.ConnectionScreen
+import kg.euromashina.mobile.common.theme.EuroIcon
 import kg.euromashina.mobile.documents.invoice.InvoicePdfDialog
 import kg.euromashina.mobile.documents.workorder.WorkOrder
 import kg.euromashina.mobile.documents.workorder.WorkOrderDialog
@@ -36,22 +37,29 @@ internal fun WorkspaceScreen(state: AppState, model: AppViewModel) {
         model.openCatalogDetail(kind, item)
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Column {
-            Text("Евромашин", fontWeight = FontWeight.Bold, fontSize = if (tab == 1 && !creating) 16.sp else 20.sp)
-            if (tab != 1 || creating) Text(if (state.demoMode) "Учебный режим" else state.account?.username.orEmpty(), style = MaterialTheme.typography.labelSmall)
-        } }, expandedHeight = if (tab == 1 && !creating) 48.dp else 64.dp,
-            actions = { TextButton(onClick = model::logout, enabled = !state.busy) { Text("Выйти", fontSize = 13.sp) } }) },
+        // The editor has its own bar, so that "Выйти" is not next to unsaved work.
+        topBar = { if (!creating) TopAppBar(title = { Column {
+            Text("Евромашин", style = if (tab == 1) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+            if (tab != 1) Text(if (state.demoMode) "Учебный режим" else state.account?.username.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } }, expandedHeight = if (tab == 1) 48.dp else 64.dp,
+            actions = { TextButton(onClick = model::logout, enabled = !state.busy) { Text("Выйти") } }) },
         bottomBar = {
-            if (!creating) NavigationBar(modifier = Modifier.navigationBarsPadding().height(64.dp), windowInsets = WindowInsets(0, 0, 0, 0)) {
-                (listOf("Заказы", "Справочники", "Загрузка") + if (state.canManageConnection) listOf("Подключение") else emptyList()).forEachIndexed { index, label ->
-                    NavigationBarItem(selected = tab == index, onClick = { tab = index },
-                        icon = { Text(listOf("▤", "≡", "↓", "⚙")[index], fontSize = 18.sp) }, label = { Text(label, fontSize = 11.sp, maxLines = 1) })
+            // Labels grow with the font chosen in the phone settings.
+            if (!creating) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                NavigationBar(modifier = Modifier.navigationBarsPadding().height(64.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                    (listOf("Заказы" to R.drawable.ic_orders, "Справочники" to R.drawable.ic_catalog, "Загрузка" to R.drawable.ic_download) +
+                        if (state.canManageConnection) listOf("Подключение" to R.drawable.ic_settings) else emptyList()).forEachIndexed { index, (label, icon) ->
+                        NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { EuroIcon(icon) },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                    }
                 }
             }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (state.busy && tab != 2) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
+            if (state.busy && tab != 2 && !creating) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (creating) {
                 key(editing?.id ?: "new") {
                     WorkOrderEditor(state, editing, model::loadContracts, inspect,

@@ -21,9 +21,11 @@ import kg.euromashina.mobile.catalogs.contracts.ContractState
 import kg.euromashina.mobile.catalogs.contracts.contracts
 import kg.euromashina.mobile.catalogs.mobileusersettings.InvoiceFields
 import kg.euromashina.mobile.common.connection.AccountIdentity
+import kg.euromashina.mobile.common.theme.EuroTheme
 import kg.euromashina.mobile.documents.workorder.WorkOrder
 import kg.euromashina.mobile.documents.workorder.WorkOrderEditor
 import kg.euromashina.mobile.documents.workorder.WorkOrderLine
+import kg.euromashina.mobile.documents.workorder.WorkOrderStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,6 +44,7 @@ class CatalogFlowTest {
     private fun awaitTag(tag: String) { compose.waitUntil(20_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
     private fun demo() {
         compose.runOnIdle { compose.activity.deleteDatabase("demo-local.db") }
+        screenshot("login.png")
         compose.onNodeWithText("Посмотреть учебный режим").performClick()
         compose.waitUntil(20_000) { compose.onAllNodes(hasText("Создать заказ-наряд") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
@@ -115,6 +118,7 @@ class CatalogFlowTest {
             compose.onAllNodesWithTag("invoice-line-price").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("invoice-line-price").performTextReplacement("100.25")
+        compose.onNodeWithText("Сумма: 100,25\u00A0сом").assertIsDisplayed()
         screenshot("invoice-line.png")
         compose.onNodeWithText("Добавить", substring = false).performClick()
         compose.onNodeWithText("Добавить услугу").performScrollTo().performClick()
@@ -134,18 +138,25 @@ class CatalogFlowTest {
         compose.onNodeWithText("Услуги", substring = false).performScrollTo()
         compose.onNodeWithText("НДС",substring=true).assertDoesNotExist()
         compose.onNodeWithText("НСП",substring=true).assertDoesNotExist()
-        compose.onNodeWithText("Итого: 600.25 KGS").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("order-total").assertIsDisplayed().assertTextEquals("600,25\u00A0сом")
         screenshot("invoice-sections.png")
-        compose.onNodeWithText("Сохранить").performScrollTo().performClick()
+        compose.onNodeWithTag("invoice-date").performScrollTo()
+        screenshot("order-editor.png")
+        compose.onNodeWithTag("invoice-date").performClick()
+        compose.onNodeWithText("Готово").assertIsDisplayed()
+        screenshot("order-date.png", dialog = true)
+        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText("Сохранить").assertIsDisplayed().performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Заказ-наряды").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Учебный покупатель").assertIsDisplayed()
-        compose.onNodeWithText("600.25").assertIsDisplayed()
+        compose.onNodeWithText("600,25\u00A0сом").assertIsDisplayed()
+        screenshot("orders-list.png")
         compose.onNodeWithText("Учебный покупатель").performClick()
         compose.onNodeWithText("Договор", substring = true).assertDoesNotExist()
         screenshot("work-order-card.png", dialog = true)
         compose.onNodeWithText("Детали для ремонта").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Услуги", substring = false).assertIsDisplayed()
-        compose.onNodeWithTag("order-close").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("order-close").assertIsDisplayed().assertIsNotEnabled()
     }
 
     private fun screenshot(name: String, dialog: Boolean = false) {
@@ -175,7 +186,7 @@ class CatalogDensityTest {
         val state = AppState(products = products, customers = buyers, account = AccountIdentity("https://example.test/base", "Тестовый пользователь"))
         val application = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
         val model = AppViewModel(application)
-        compose.setContent { MaterialTheme(colorScheme = androidx.compose.material3.lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF145A46))) {
+        compose.setContent { EuroTheme {
             Surface(Modifier.fillMaxSize()) { WorkspaceScreen(state, model) }
         } }
         compose.onNodeWithText("Подключение", substring = false).assertDoesNotExist()
@@ -247,20 +258,110 @@ class InvoiceFieldChoiceTest {
             WorkOrderEditor(state, order, onLoadContracts = { state = state.copy(contracts = ContractState(it.id, DemoCatalogs.contracts(it.id))) },
                 onInspect = { _, _, _ -> }, onCancel = {}, onSave = { saved = it })
         } } }
-        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор: по умолчанию").performClick()
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "По умолчанию").performClick()
         compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").performClick()
-        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор: Основной договор · учебный")
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "Основной договор · учебный")
         compose.onNodeWithTag("invoice-bank").performScrollTo().performClick()
         compose.onNodeWithText("Учебный счёт").performClick()
-        compose.onNodeWithTag("invoice-bank").assertTextEquals("Банковский счёт: Учебный счёт")
+        compose.onNodeWithTag("invoice-bank").assertTextEquals("Банковский счёт", "Учебный счёт")
         compose.onNodeWithText("Учебный покупатель", substring = false).performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("catalog-item-demo-customer-2").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("catalog-item-demo-customer-2").performClick()
-        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор: по умолчанию").performClick()
+        compose.onNodeWithTag("invoice-contract").assertTextEquals("Договор", "По умолчанию").performClick()
         compose.onNodeWithTag("contract-item-demo-contract-demo-customer-1-1").assertDoesNotExist()
         compose.onNodeWithTag("contract-item-demo-contract-demo-customer-2-2").performClick()
-        compose.onNodeWithText("Сохранить", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Сохранить", substring = false).assertIsDisplayed().performClick()
         assertEquals("demo-contract-demo-customer-2-2", saved?.contract?.id)
         assertEquals("", saved?.accounting?.bank)
+    }
+
+    @Test fun leavingTheEditorAsksOnlyWhenSomethingChanged() {
+        var cancelled = 0
+        compose.setContent { MaterialTheme { WorkOrderEditor(AppState(), null, onLoadContracts = {}, onInspect = { _, _, _ -> }, onCancel = { cancelled++ }, onSave = {}) } }
+        compose.onNodeWithTag("editor-cancel").performClick()
+        compose.runOnIdle { assertEquals(1, cancelled) }
+        compose.onNodeWithTag("invoice-vehicle").performTextInput("288 AR")
+        compose.onNodeWithTag("editor-cancel").performClick()
+        compose.onNodeWithText("Остаться").performClick()
+        compose.runOnIdle { assertEquals(1, cancelled) }
+        compose.onNodeWithTag("editor-cancel").performClick()
+        compose.onNodeWithTag("editor-discard").performClick()
+        compose.runOnIdle { assertEquals(2, cancelled) }
+    }
+}
+
+/** Pictures of the screens that need 1C: all states of a work order, large font, permitted fields, the invoice. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreenPicturesTest {
+    @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private val customer = DemoCatalogs.customers.first { it.id == "demo-customer-1" }
+    private val line = WorkOrderLine(DemoCatalogs.products.first { it.id == "demo-product-1" }, java.math.BigDecimal("2.5"), java.math.BigDecimal("1250"))
+    private val service = WorkOrderLine(DemoCatalogs.products.first { it.id == "demo-service-1" }, java.math.BigDecimal.ONE, java.math.BigDecimal("12500"))
+    private fun order(plate: String, status: WorkOrderStatus, message: String = "", number: String = "") = WorkOrder(id = plate, date = "2026-12-28T10:00:00",
+        customer = customer, lines = listOf(line), services = listOf(service), status = status, vehiclePlate = plate, message = message, remoteNumber = number,
+        repairDescription = "Диагностика и ремонт трансмиссии Allison")
+    private val failed = order("01KG555ABC", WorkOrderStatus.ERROR, "Нет связи с 1С. Проверьте интернет и повторите.")
+    private val closed = order("01KG777ADE", WorkOrderStatus.SENT, number = "EM-77")
+    private val state = AppState(account = AccountIdentity("https://example.test/base", "Механик"), products = DemoCatalogs.products, customers = DemoCatalogs.customers,
+        references = DemoCatalogs.references, invoiceFields = InvoiceFields(contract = true, warehouse = true, bank = true),
+        workOrders = listOf(order("288 AR", WorkOrderStatus.DRAFT), failed, order("", WorkOrderStatus.UNCERTAIN, "1С не ответила. Нажмите «Проверить в 1С»."), closed))
+
+    private fun picture(name: String, dialog: Boolean = false) {
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val view = if (dialog) checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog().window).decorView else compose.activity.window.decorView
+            val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bitmap))
+            val dir = File(checkNotNull(System.getProperty("euromashina.screenshotDir"))).apply { mkdirs() }
+            File(dir, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+        }
+    }
+
+    private fun workspace(suffix: String) {
+        val model = AppViewModel(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        compose.setContent { EuroTheme { WorkspaceScreen(state, model) } }
+        for (label in listOf("Нужна сверка с 1С", "Не закрыт", "В работе")) compose.onNodeWithTag("orders-list").performScrollToNode(hasText(label))
+        picture("orders-states$suffix.png")
+        compose.onNodeWithTag("orders-closed").performClick()
+        compose.onNodeWithText("01KG777ADE").performClick()
+        compose.onNodeWithTag("order-pdf").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("order-total").assertTextEquals("15\u00A0625,00\u00A0сом")
+        picture("order-closed$suffix.png", dialog = true)
+        compose.onNodeWithTag("screen-close").performClick()
+        compose.onNodeWithText("Создать заказ-наряд").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("invoice-bank").assertExists()
+        compose.onNodeWithText("Сохранить").assertIsDisplayed()
+        picture("editor-all-fields$suffix.png")
+    }
+
+    @Test fun workOrderStates() = workspace("")
+
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h720dp-xxhdpi", fontScale = 1.5f) fun largeFontOnASmallPhone() = workspace("-large-font")
+
+    @Test fun calendarChangesTheDateButNotItsStoredFormat() {
+        var saved: WorkOrder? = null
+        compose.setContent { EuroTheme { Surface(Modifier.fillMaxSize()) {
+            WorkOrderEditor(state, failed, onLoadContracts = {}, onInspect = { _, _, _ -> }, onCancel = {}, onSave = { saved = it })
+        } } }
+        compose.onNodeWithTag("invoice-date").performScrollTo().assertTextEquals("Дата", "28.12.2026").performClick()
+        compose.onNodeWithText("15 декабря 2026", substring = true).performClick()
+        compose.onNodeWithText("Готово").performClick()
+        compose.onNodeWithTag("invoice-date").assertTextEquals("Дата", "15.12.2026")
+        compose.onNodeWithText("Сохранить").performClick()
+        assertEquals("2026-12-15T00:00:00", saved?.date)
+    }
+
+    @Test fun invoiceScreen() {
+        // Robolectric cannot draw a PDF, so the picture shows the screen with a file that did not open.
+        val file = File(compose.activity.cacheDir, "missing.pdf")
+        compose.setContent { EuroTheme { kg.euromashina.mobile.documents.invoice.InvoicePdfDialog(
+            kg.euromashina.mobile.documents.invoice.InvoicePdf("order", "EM-77", file), false, {}, {}) } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Не удалось показать PDF", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("invoice-print").assertIsDisplayed()
+        picture("invoice-pdf.png", dialog = true)
     }
 }

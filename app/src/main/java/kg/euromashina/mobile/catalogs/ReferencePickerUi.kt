@@ -7,38 +7,42 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import kg.euromashina.mobile.R
+import kg.euromashina.mobile.common.theme.*
 
 @Composable
-private fun ReferencePicker(rows: List<CatalogItem>, onDismiss:()->Unit, onPick:(CatalogItem?)->Unit) {
-    var query by rememberSaveable {mutableStateOf("")}
-    Dialog(onDismissRequest=onDismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.fillMaxSize()) {Column(Modifier.safeDrawingPadding().fillMaxSize().padding(12.dp)) {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Выбор из 1С",style=MaterialTheme.typography.titleLarge);TextButton(onClick=onDismiss){Text("Закрыть")}}
-            OutlinedTextField(query,{query=it},singleLine=true,label={Text("Поиск")},modifier=Modifier.fillMaxWidth())
-            LazyColumn(Modifier.weight(1f)) {
-                if(rows.isEmpty())item{Text("Нет доступных элементов. Обновите справочники на вкладке «Загрузка».")}
-                item{Text("По умолчанию",modifier=Modifier.fillMaxWidth().clickable{onPick(null)}.padding(vertical=14.dp));HorizontalDivider()}
-                items(rows.filter{it.name.contains(query,true)||it.code.contains(query,true)},key={it.id}){row->
-                    Text(row.name,modifier=Modifier.fillMaxWidth().clickable{onPick(row)}.padding(vertical=14.dp))
-                    HorizontalDivider()
-                }
-            }
-        }}
+private fun ReferenceRow(name: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = Dimens.mainButton).padding(horizontal = Dimens.screen, vertical = Dimens.gap),
+        verticalAlignment = Alignment.CenterVertically) { Text(name, style = MaterialTheme.typography.bodyLarge) }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun ReferencePicker(title: String, rows: List<CatalogItem>, onDismiss: () -> Unit, onPick: (CatalogItem?) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = rows.filter { it.name.contains(query, true) || it.code.contains(query, true) }
+    FullScreenDialog(title, onDismiss) {
+        OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Название или код") },
+            leadingIcon = { EuroIcon(R.drawable.ic_search) }, modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screen, vertical = Dimens.small))
+        LazyColumn(Modifier.weight(1f)) {
+            item { ReferenceRow("По умолчанию") { onPick(null) } }
+            items(found, key = { it.id }) { row -> ReferenceRow(row.name) { onPick(row) } }
+            if (rows.isEmpty()) item { EmptyNote(R.drawable.ic_catalog, "Выбирать пока не из чего", "Обновите справочники на вкладке «Загрузка».") }
+            else if (found.isEmpty()) item { EmptyNote(R.drawable.ic_search, "Ничего не найдено", "Измените запрос.") }
+        }
     }
 }
 
-/** A button with the chosen item. An empty [id] means the default value from 1C. */
+/** A field with the chosen item. An empty [id] means the default value from 1C. */
 @Composable
 fun ReferenceField(label: String, id: String, all: List<CatalogItem>, available: List<CatalogItem>, tag: String, onChange: (String) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
-    val name = if (id.isBlank()) "по умолчанию" else all.firstOrNull { it.id == id }?.name ?: "недоступен"
-    OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth().testTag(tag)) { Text("$label: $name") }
-    if (choosing) ReferencePicker(available, onDismiss = { choosing = false }) { selected ->
+    val name = if (id.isBlank()) "По умолчанию" else all.firstOrNull { it.id == id }?.name ?: "Недоступен, выберите другой"
+    PickerField(label, name, { choosing = true }, Modifier.testTag(tag))
+    if (choosing) ReferencePicker(label, available, onDismiss = { choosing = false }) { selected ->
         onChange(selected?.id.orEmpty())
         choosing = false
     }
